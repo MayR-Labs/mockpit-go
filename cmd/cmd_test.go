@@ -3,7 +3,10 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/MayR-Labs/mockpit-go/internal/config"
 )
 
 // run executes the CLI with args in dir
@@ -49,5 +52,30 @@ func TestInitThenValidateAndExport(t *testing.T) {
 		if err := run(t, dir, "validate", out); err != nil {
 			t.Fatalf("exported file is invalid: %v", err)
 		}
+	}
+}
+
+func TestDoctorFindsShadowedRoutes(t *testing.T) {
+	dir := t.TempDir()
+	cfg := "server: { port: 0 }\nroutes:\n  - { id: any, path: /users/:id }\n  - { id: me, path: \"/users/{x}\" }\n  - { id: post, method: POST, path: /users/:id }\n"
+	if err := os.WriteFile(filepath.Join(dir, "mockpit.yaml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	set, err := config.Load([]string{filepath.Join(dir, "mockpit.yaml")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := shadowed(set)
+	if len(got) != 1 || !strings.Contains(got[0], "route me never matches") {
+		t.Fatalf("shadowed: %v", got)
+	}
+	if err := run(t, dir, "doctor", "--offline"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "mockpit.yaml"), []byte("routes: [{ path: nope }]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(t, dir, "doctor", "--offline"); err == nil {
+		t.Fatal("doctor should fail on an invalid config")
 	}
 }

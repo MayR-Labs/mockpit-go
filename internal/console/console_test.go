@@ -60,7 +60,7 @@ func req(t *testing.T, method, url, body string, headers map[string]string) (int
 
 func TestConsoleUIAndAuth(t *testing.T) {
 	ts, _ := setup(t)
-	if code, body := req(t, "GET", ts.URL+"/__console/", "", nil); code != 200 || !strings.Contains(body, "mockpit console") {
+	if code, body := req(t, "GET", ts.URL+"/__console/", "", nil); code != 200 || !strings.Contains(body, "<title>mockpit · console</title>") {
 		t.Fatalf("UI: %d %s", code, body)
 	}
 	if code, _ := req(t, "GET", ts.URL+"/__console/api/info", "", nil); code != 401 {

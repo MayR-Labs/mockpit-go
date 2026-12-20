@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 172 40" width="344" height="80" role="img" aria-label="mockpit">
+  <g transform="translate(4 4)">
+    <rect width="32" height="32" rx="8" fill="#FF5B1F"/>
+    <path d="M9.64 23.36A9 9 0 1 1 22.36 23.36" fill="none" stroke="#17120E" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M16 17 20.6 11.6" stroke="#17120E" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="16" cy="17" r="2.4" fill="#17120E"/>
+  </g>
+  <text x="46" y="28.5" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="24" font-weight="700" letter-spacing="-0.6" fill="#FF5B1F">mock<tspan fill="#8D8B86">pit</tspan></text>
+</svg>

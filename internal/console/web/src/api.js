@@ -3,9 +3,9 @@
 const KEY = 'mockpit-token'
 
 export function takeToken() {
-  const m = location.hash.match(/token=([0-9a-f]+)/i)
+  const m = location.hash.match(/token=([^&]+)/)
   if (m) {
-    sessionStorage.setItem(KEY, m[1])
+    sessionStorage.setItem(KEY, decodeURIComponent(m[1]))
     history.replaceState(null, '', location.pathname + '#/routes')
   }
   return sessionStorage.getItem(KEY)

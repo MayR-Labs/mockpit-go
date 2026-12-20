@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-20
+
 ### Added
 
 - **`mockpit run`** serves a mock API from `mockpit.yaml` or `mockpit.json`
@@ -28,7 +30,11 @@ All notable changes to this project are documented here. The format follows
 - **Console** at `/__console`: edit routes, templates, resources and server
   settings, browse request history, reset resources. Saves go to the config
   file in its own format, keeping YAML comments. Guarded by a per-run token.
+  Light and dark themes follow the system setting.
 - **History** of requests and responses in `.mockpit/history.db` (SQLite).
 - **`mockpit init`**, **`validate`**, **`routes`**, **`export`** (json, yaml,
   min-json), **`import openapi`**, **`record --target`** and **`doctor`**.
 - JSON Schema for the config at `schema/mockpit.schema.json`.
+
+[Unreleased]: https://github.com/MayR-Labs/mockpit-go/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/MayR-Labs/mockpit-go/releases/tag/v0.1.0

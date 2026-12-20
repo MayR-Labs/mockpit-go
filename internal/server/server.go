@@ -3,50 +3,132 @@
 package server
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/MayR-Labs/mockpit-go/internal/config"
+	"github.com/MayR-Labs/mockpit-go/internal/history"
 	"github.com/MayR-Labs/mockpit-go/internal/mock"
 	"github.com/MayR-Labs/mockpit-go/internal/utils"
 )
 
-// Server is the live mockpit server
-type Server struct {
-	paths  []string
-	engine atomic.Pointer[mock.Engine]
-	set    atomic.Pointer[config.Set]
-	log    io.Writer
-	Quiet  bool
+// Options configure a Server
+type Options struct {
+	Paths     []string
+	Log       io.Writer
+	Quiet     bool // don't log requests
+	NoHistory bool
 }
 
-// New loads the config and builds the first engine
-func New(paths []string, log io.Writer) (*Server, error) {
-	s := &Server{paths: paths, log: log}
+// Server is the live mockpit server
+type Server struct {
+	opts    Options
+	engine  atomic.Pointer[mock.Engine]
+	set     atomic.Pointer[config.Set]
+	reload  sync.Mutex
+	snap    map[string]string
+	History *history.Store
+	hist    chan *history.Entry
+	done    chan struct{}
+
+	// Console serves the console path; set by the caller before serving
+	Console http.Handler
+}
+
+// New loads the config, builds the first engine and opens the history store
+func New(opts Options) (*Server, error) {
+	if opts.Log == nil {
+		opts.Log = io.Discard
+	}
+	s := &Server{opts: opts}
 	if err := s.Reload(); err != nil {
 		return nil, err
 	}
+	set := s.Set()
+	if !opts.NoHistory && set.Server.HistoryEnabled() {
+		dir := set.StateDir()
+		if err := EnsureStateDir(dir); err != nil {
+			return nil, err
+		}
+		keep := 0
+		if set.Server.History != nil {
+			keep = set.Server.History.Keep
+		}
+		st, err := history.Open(filepath.Join(dir, "history.db"), keep)
+		if err != nil {
+			return nil, err
+		}
+		s.History = st
+		s.hist = make(chan *history.Entry, 1024)
+		s.done = make(chan struct{})
+		go s.writeHistory()
+	}
 	return s, nil
+}
+
+// EnsureStateDir creates .mockpit/ with a .gitignore that ignores everything
+// in it, so the folder never gets committed even without a root .gitignore
+func EnsureStateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	gi := filepath.Join(dir, ".gitignore")
+	if utils.FileExists(gi) {
+		return nil
+	}
+	return utils.WriteFileAtomic(gi, []byte("# mockpit's local state (request history). Never commit it.\n*\n"), 0o644)
+}
+
+// Close flushes and closes the history store
+func (s *Server) Close() error {
+	if s.History == nil {
+		return nil
+	}
+	close(s.hist)
+	<-s.done
+	return s.History.Close()
+}
+
+func (s *Server) writeHistory() {
+	defer close(s.done)
+	for e := range s.hist {
+		if err := s.History.Add(e); err != nil {
+			fmt.Fprintf(s.opts.Log, "%s\n", utils.Colorize(utils.ColorRed, "history: "+err.Error()))
+		}
+	}
 }
 
 // Reload reads the files again and swaps in a new engine. On error the
 // running engine stays.
 func (s *Server) Reload() error {
-	set, err := config.Load(s.paths)
+	s.reload.Lock()
+	defer s.reload.Unlock()
+	paths := s.opts.Paths
+	set, err := config.Load(paths)
 	if err != nil {
+		s.snap = s.snapshot(nil, nil) // don't retry until something changes
 		return err
 	}
 	e, err := mock.New(set)
 	if err != nil {
+		s.snap = s.snapshot(set, nil)
 		return err
 	}
 	e.CarryState(s.engine.Load())
 	s.set.Store(set)
 	s.engine.Store(e)
+	s.snap = s.snapshot(set, e)
 	return nil
 }
 
@@ -56,19 +138,142 @@ func (s *Server) Set() *config.Set { return s.set.Load() }
 // Engine returns the running engine
 func (s *Server) Engine() *mock.Engine { return s.engine.Load() }
 
-// ServeHTTP dispatches: /__ paths are mockpit's own, the rest is the mock API
+// snapshot records size and modification time of every file the config
+// depends on: the named files, included files (globs are expanded again, so
+// new matches count) and data files read while compiling
+func (s *Server) snapshot(set *config.Set, e *mock.Engine) map[string]string {
+	files := map[string]bool{}
+	for _, p := range s.opts.Paths {
+		files[p] = true
+	}
+	if len(s.opts.Paths) == 0 {
+		for _, n := range config.DefaultNames {
+			files[n] = true
+		}
+	}
+	cur := s.set.Load()
+	if set == nil {
+		set = cur
+	}
+	if set != nil {
+		for _, d := range set.Docs {
+			files[d.Path] = true
+			for _, inc := range d.File.Include {
+				pattern := inc
+				if !filepath.IsAbs(pattern) {
+					pattern = filepath.Join(filepath.Dir(d.Path), inc)
+				}
+				matches, _ := filepath.Glob(pattern)
+				for _, m := range matches {
+					files[m] = true
+				}
+				files["glob:"+pattern] = true
+			}
+		}
+	}
+	if e == nil {
+		e = s.engine.Load()
+	}
+	if e != nil {
+		for _, d := range e.Deps() {
+			files[d] = true
+		}
+	}
+	snap := map[string]string{}
+	for f := range files {
+		if strings.HasPrefix(f, "glob:") {
+			m, _ := filepath.Glob(f[5:])
+			sort.Strings(m)
+			snap[f] = strings.Join(m, "\x00")
+			continue
+		}
+		if st, err := os.Stat(f); err == nil {
+			snap[f] = fmt.Sprintf("%d/%d", st.Size(), st.ModTime().UnixNano())
+		} else {
+			snap[f] = "missing"
+		}
+	}
+	return snap
+}
+
+func (s *Server) changed() bool {
+	s.reload.Lock()
+	old := s.snap
+	s.reload.Unlock()
+	now := s.snapshot(nil, nil)
+	if len(now) != len(old) {
+		return true
+	}
+	for k, v := range now {
+		if old[k] != v {
+			return true
+		}
+	}
+	return false
+}
+
+// Watch polls the config files and reloads when one changes. Polling works
+// the same everywhere and copes with editors that save by renaming.
+func (s *Server) Watch(ctx context.Context, every time.Duration, report func(error)) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if s.changed() {
+				report(s.Reload())
+			}
+		}
+	}
+}
+
+// ServeHTTP dispatches: the console path goes to the console, other /__
+// paths are reserved, the rest is the mock API
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	r, meta := mock.WithMeta(r)
-	rec := &recorder{ResponseWriter: w, status: http.StatusOK}
+	set := s.Set()
+	if cp := set.Server.ConsolePath(); s.Console != nil && set.Server.ConsoleEnabled() && (r.URL.Path == cp || strings.HasPrefix(r.URL.Path, cp+"/")) {
+		if !isLoopback(r.RemoteAddr) {
+			http.Error(w, "the mockpit console only answers this machine", http.StatusForbidden)
+			return
+		}
+		s.Console.ServeHTTP(w, r)
+		return
+	}
+	maxBody := 64 << 10
+	if h := set.Server.History; h != nil && h.MaxBodyBytes > 0 {
+		maxBody = h.MaxBodyBytes
+	}
+	rec := &recorder{ResponseWriter: w, status: http.StatusOK, maxBody: maxBody}
+	var reqBody *capture
+	if s.hist != nil && r.Body != nil {
+		reqBody = &capture{r: r.Body, max: maxBody}
+		r.Body = reqBody
+	}
 	defer func() {
-		if !s.Quiet && meta.Kind != "console" {
-			s.logLine(r, rec, meta, time.Since(start))
+		d := time.Since(start)
+		if !s.opts.Quiet {
+			s.logLine(r, rec, meta, d)
+		}
+		if s.hist != nil {
+			e := &history.Entry{Time: start, Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Status: rec.status,
+				DurationMs: float64(d.Microseconds()) / 1000, Kind: meta.Kind, Route: meta.Route, Response: meta.Response,
+				RemoteIP: hostOf(r.RemoteAddr), ReqHeaders: r.Header.Clone(), ResHeaders: rec.Header().Clone(), ResBody: rec.body, ResSize: rec.size}
+			if reqBody != nil {
+				e.ReqBody, e.ReqSize = reqBody.buf.Bytes(), reqBody.n
+			}
+			select {
+			case s.hist <- e:
+			default: // the writer is behind: drop rather than slow the mock down
+			}
 		}
 	}()
 	if strings.HasPrefix(r.URL.Path, config.ReservedPrefix) {
-		meta.Kind = "console"
-		http.NotFound(rec, r)
+		meta.Kind = "reserved"
+		http.Error(rec, "404 page not found: "+config.ReservedPrefix+" paths are reserved for mockpit", http.StatusNotFound)
 		return
 	}
 	s.Engine().ServeHTTP(rec, r)
@@ -91,14 +296,45 @@ func (s *Server) logLine(r *http.Request, rec *recorder, meta *mock.Meta, d time
 			what += " › " + meta.Response
 		}
 	}
-	fmt.Fprintf(s.log, "%s %-6s %s %s %s\n",
+	fmt.Fprintf(s.opts.Log, "%s %-6s %s %s %s\n",
 		utils.Colorize(utils.ColorGray, time.Now().Format("15:04:05")),
 		r.Method, r.URL.RequestURI(),
 		utils.Colorize(color, fmt.Sprint(rec.status)),
 		utils.Colorize(utils.ColorGray, fmt.Sprintf("%s %.1fms", what, float64(d.Microseconds())/1000)))
 }
 
-// recorder captures the status and body of a response
+func hostOf(addr string) string {
+	if h, _, err := net.SplitHostPort(addr); err == nil {
+		return h
+	}
+	return addr
+}
+
+func isLoopback(addr string) bool {
+	ip := net.ParseIP(hostOf(addr))
+	return ip != nil && ip.IsLoopback()
+}
+
+// capture keeps the first max bytes of a request body as it is read
+type capture struct {
+	r   io.ReadCloser
+	buf bytes.Buffer
+	n   int
+	max int
+}
+
+func (c *capture) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if room := c.max - c.buf.Len(); room > 0 {
+		c.buf.Write(p[:min(n, room)])
+	}
+	c.n += n
+	return n, err
+}
+
+func (c *capture) Close() error { return c.r.Close() }
+
+// recorder captures the status and the start of the body of a response
 type recorder struct {
 	http.ResponseWriter
 	status  int
@@ -127,3 +363,8 @@ func (r *recorder) Write(b []byte) (int, error) {
 
 // Unwrap lets http.ResponseController reach Flush and Hijack
 func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// ReadFrom keeps io.Copy (file responses) going through Write
+func (r *recorder) ReadFrom(src io.Reader) (int64, error) {
+	return io.Copy(struct{ io.Writer }{r}, src)
+}

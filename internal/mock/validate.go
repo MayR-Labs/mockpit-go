@@ -34,7 +34,7 @@ func (e *Engine) compileValidate(v *config.Validate) (*validator, error) {
 		}
 		var file string
 		if json.Unmarshal(raw, &file) == nil {
-			data, err := readData(e.dataDir, file)
+			data, err := e.readData(file)
 			if err != nil {
 				return nil, nil, fmt.Errorf("%s: %w", part, err)
 			}

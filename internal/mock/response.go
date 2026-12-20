@@ -350,9 +350,11 @@ func openData(dir, name string) (*os.File, os.FileInfo, error) {
 	return f, st, nil
 }
 
-// readData reads a whole file from the data folder
-func readData(dir, name string) ([]byte, error) {
-	f, _, err := openData(dir, name)
+// readData reads a whole file from the data folder and records it as a
+// dependency
+func (e *Engine) readData(name string) ([]byte, error) {
+	e.deps = append(e.deps, filepath.Join(e.dataDir, filepath.FromSlash(name)))
+	f, _, err := openData(e.dataDir, name)
 	if err != nil {
 		return nil, err
 	}

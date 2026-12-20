@@ -41,10 +41,11 @@ routes:
 - **🔁 Hot reload.** Edit the file (or a seed or schema file it uses) and the next request gets the change. A broken edit is reported in the terminal and the last good config keeps serving.
 - **🎯 Real matching.** Method and path (`:id`, `{id}`, `*`, `**`), plus conditions on query, headers, cookies, JSON body fields, form fields and raw text. Several responses per route, picked by condition, in sequence or by weighted chance.
 - **📨 Every body type.** Accepts JSON, form-urlencoded, multipart with file uploads, text, XML and raw bytes. Answers with JSON, text, HTML, XML, any content type, base64 binary, files from `.mockpit/data/` (downloads with `Content-Disposition` and `Range` support), redirects, cookies and empty responses.
-- **🧩 Templates.** Named responses, partials, request values (`{{ .params.id }}`, `{{ .body.email }}`) and fake data (`{{ uuid }}`, `{{ name }}`, `{{ date "-7d" }}`, `{{ lorem 5 }}`).
-- **🌪️ Realistic failure.** Delay and jitter, forced or random 5xx, timeouts and dropped connections. Bearer, API key, basic and JWT auth with proper 401/403 bodies. JSON Schema request validation with 400/422 bodies in your API's error format. Rate limits with 429 and `Retry-After`.
+- **🧩 Templates.** Named responses, partials, request values (`{{ .params.id }}`, `{{ .body.email }}`) and fake data (`{{ uuid }}`, `{{ name }}`, `{{ date "-7d" }}`, plus about 85 kinds through `{{ fake "iban" }}`, `{{ fake "avatar" }}`…). Set `server.fakeSeed` for the same values on every run.
+- **🌪️ Realistic failure.** Delay and jitter, forced or random 5xx, timeouts and dropped connections. Bearer, API key, basic and JWT auth with proper 401/403 bodies. Laravel-style validation rules (`email: required|email`, `items.*.qty: integer|min:1`) or JSON Schema, with 422 bodies in your API's error format. Rate limits with 429 and `Retry-After`.
 - **🗃️ Stateful resources.** A seeded collection gets full CRUD with filters, sorting and pagination, kept in memory and reset on restart or on demand.
-- **🔀 Proxy and record.** Send unmatched requests to the real API, or record a real API's answers into routes. Start from an OpenAPI spec with `mockpit import openapi`.
+- **🔀 Proxy and record.** Send unmatched requests to the real API, or `run --record` to save its answers as routes and keep serving them when it is down. Start from an OpenAPI spec, a Postman collection or a browser HAR with `mockpit import`.
+- **📡 Webhooks.** A response can send requests after it answers, like a payment provider's callback, with templates over the request.
 - **📦 One static binary.** Pure Go (SQLite included, no cgo); the console is built ahead of time and embedded, so you never need Node.
 
 ---
@@ -157,13 +158,14 @@ The full config reference, with every field and template helper, is in [docs/con
 <p align="center"><img src="docs/assets/screenshots/routes.png" alt="The routes page: each route with its method, path, controls and response statuses" width="860"></p>
 
 - **Routes**: every route in matching order, with search. The editor has a form for everything a route can do, so you never write JSON by hand:
-  - **Responses** as tabs. Pick a status from a list with reason phrases, then the body type (JSON, text, HTML, XML, a data file, a redirect, binary, or empty). Bodies get a code editor with syntax highlighting, a Format button, completion for template functions and `.params` names, and menus that insert fake data, dates and request values.
+  - **Responses** as tabs. Pick a status from a list with reason phrases, then the body type (JSON, text, HTML, XML, a data file, a redirect, binary, or empty). Bodies get a code editor with syntax highlighting, a Format button, completion for template functions and `.params` names, and menus that insert fake data, dates and request values. Each response can also set headers, cookies and webhooks.
   - **Conditions** ("answer with this response when the `id` path param is `0`") as rows of source, name, operator and value, with suggestions for header names.
-  - **Controls** as switches: match conditions, request validation (build a body schema field by field, write JSON Schema, or point at a file), auth, delay, rate limit and chaos. Each one says in a line what it does, and shows the server-wide setting it falls back to.
+  - **Controls** as switches: match conditions, request validation (Laravel-style field rules, a body schema built field by field, JSON Schema, or a file), auth, delay, rate limit and chaos. Each one says in a line what it does, and shows the server-wide setting it falls back to.
 - **Resources**: the collection's settings, its seed data (in the config, or a JSON file from the data folder), its endpoints, and a button to reset the data.
 - **Templates & partials**, edited with the same response form and code editor.
 - **Data files**: what is in `.mockpit/data/`. Upload files by dropping them on the page, or from any file field in the editor.
-- **Server**: address, base path, the defaults for every route (auth, delay, rate limit, chaos), CORS, proxy, response headers, error bodies with a preview, and history.
+- **Server**: address, base path, the defaults for every route (auth, delay, rate limit, chaos), CORS, proxy, response headers, error bodies with a preview, history and its clean-up, API docs, HTTPS, metrics and the fake data seed.
+- **Access**: team accounts, and who can read the API docs.
 - **History**: every request with filters (method, status such as `4xx`, path, route), live refresh, the full request and response, and *Copy as curl*.
 
 <p align="center"><img src="docs/assets/screenshots/route-editor.png" alt="The route editor: request, responses with a condition and a highlighted JSON body" width="640"></p>

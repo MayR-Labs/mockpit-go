@@ -93,3 +93,30 @@ export const OPERATORS = [
   ['gt', '>', 'number'], ['gte', '≥', 'number'], ['lt', '<', 'number'], ['lte', '≤', 'number'],
   ['exists', 'is present', 'none'], ['missing', 'is missing', 'none'],
 ]
+
+// Kinds accepted by {{ fake "kind" }}
+export const FAKE_KINDS = [
+  ['name', 'full name'], ['firstName', 'first name'], ['middleName', 'middle name'], ['lastName', 'last name'], ['prefix', 'Mr, Dr…'],
+  ['suffix', 'Jr, III…'], ['gender', 'gender'], ['age', '18 to 80'], ['username', 'username'], ['email', 'email address'], ['phone', 'phone number'],
+  ['password', 'strong password'], ['jobTitle', 'job title'], ['hobby', 'hobby'], ['bio', 'one-line bio'], ['avatar', 'avatar image URL'], ['ssn', 'US SSN (test)'],
+  ['address', 'full address'], ['street', 'street address'], ['streetName', 'street name'], ['city', 'city'], ['state', 'state'], ['stateAbbr', 'state code'],
+  ['zip', 'postal code'], ['country', 'country'], ['countryCode', 'country code'], ['latitude', 'latitude'], ['longitude', 'longitude'], ['timezone', 'IANA time zone'],
+  ['url', 'URL'], ['domain', 'domain name'], ['ip', 'IPv4 address'], ['ipv6', 'IPv6 address'], ['mac', 'MAC address'], ['userAgent', 'browser user agent'],
+  ['slug', 'url-slug'], ['imageUrl', 'image URL'], ['emoji', 'emoji'], ['httpMethod', 'HTTP method'], ['httpStatus', 'HTTP status code'],
+  ['company', 'company'], ['companySuffix', 'Inc, LLC…'], ['catchPhrase', 'business phrase'], ['buzzword', 'buzzword'], ['product', 'product name'],
+  ['productCategory', 'product category'], ['price', 'price 1–1000'], ['currency', 'currency code'], ['currencyName', 'currency name'], ['sku', 'SKU'],
+  ['creditCard', 'card number (test)'], ['creditCardType', 'card brand'], ['cvv', 'card CVV'], ['cardExpiry', 'card expiry'], ['iban', 'IBAN'], ['bitcoin', 'bitcoin address'],
+  ['word', 'word'], ['sentence', 'sentence'], ['paragraph', 'paragraph'], ['title', 'book-style title'], ['quote', 'quote'], ['question', 'question'],
+  ['color', 'color name'], ['hexColor', '#hex color'], ['language', 'language'], ['animal', 'animal'], ['uuid', 'UUID'], ['ulid', 'ULID'], ['hex', 'hex string'],
+  ['number', 'number 1–1000'], ['float', 'decimal 0–1000'], ['bool', 'true or false'],
+  ['date', 'YYYY-MM-DD'], ['datetime', 'RFC 3339 time'], ['pastDate', 'date in the past year'], ['futureDate', 'date in the future'], ['time', 'HH:MM:SS'],
+  ['timestamp', 'Unix seconds'], ['month', 'month name'], ['weekday', 'weekday name'], ['year', 'year'],
+]
+
+// Common Laravel-style rule strings, for validate.rules
+export const RULE_PRESETS = [
+  'required|string|max:255', 'required|string|min:3|max:60', 'required|email', 'nullable|string', 'required|integer|min:1',
+  'required|numeric|between:0,1000', 'required|boolean', 'required|uuid', 'required|date', 'required|date_format:Y-m-d',
+  'required|in:draft,published', 'required|array|min:1', 'required|min:8|confirmed', 'required|url', 'sometimes|string',
+  'required|regex:/^[A-Z]{3}$/', 'required|alpha_dash|lowercase', 'required_with:email|string', 'required|digits:6',
+]

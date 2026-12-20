@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `mockpit compile` without `-o` failed with "open .: is a directory" when
+  the config file was named mockpit.yaml.
+- The console now edits validation rules: a **Field rules** list (with
+  common presets and custom messages) in *Validate requests*, which now
+  starts with a rule instead of a JSON Schema.
+- The console offers the new fake data: a *More fake data* insert menu, and
+  completion of every kind inside `{{ fake "…" }}`.
+- The console edits webhooks (a *Webhooks* section in every response) and
+  the server settings added in 0.4.0: history clean-up after days, API docs
+  title, HTTPS, metrics and the fake data seed.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

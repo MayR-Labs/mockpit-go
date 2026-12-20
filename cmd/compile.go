@@ -146,7 +146,11 @@ Keep secrets in environment variables, not in the config.`,
 		if dst == "" {
 			dst = strings.TrimSuffix(filepath.Base(set.Docs[0].Path), filepath.Ext(set.Docs[0].Path))
 			if dst == "mockpit" {
-				dst = filepath.Base(set.Dir)
+				abs, _ := filepath.Abs(set.Dir)
+				dst = filepath.Base(abs)
+			}
+			if dst == "" || dst == "." || dst == string(filepath.Separator) {
+				dst = "mockpit-app"
 			}
 			if goos == "windows" {
 				dst += ".exe"

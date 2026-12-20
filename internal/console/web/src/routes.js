@@ -6,7 +6,7 @@ import { Code, JsonValue } from './editor.js'
 import { STATUS, statusText, CONTENT_TYPES } from './hints.js'
 import {
   METHODS, ConditionsEditor, describeMatch, AuthEditor, describeAuth, RateLimitEditor, describeRate, ChaosEditor, describeChaos,
-  DelayEditor, describeDelay, ValidateEditor, describeValidate, HeadersEditor, CookiesEditor, FilePicker,
+  DelayEditor, describeDelay, ValidateEditor, describeValidate, HeadersEditor, CookiesEditor, WebhooksEditor, FilePicker,
 } from './controls.js'
 
 export function controlTags(r) {
@@ -149,6 +149,8 @@ export function ResponseEditor({ resp, onChange, ctx, strategy, templates, conte
       <${HeadersEditor} value=${resp.headers} onChange=${(v) => set('headers', v)} /><//>
     <${Section} title="Cookies" count=${(resp.cookies || []).length} open=${!isEmpty(resp.cookies)}>
       <${CookiesEditor} value=${resp.cookies} onChange=${(v) => set('cookies', v)} /><//>
+    <${Section} title="Webhooks" count=${(resp.webhooks || []).length} open=${!isEmpty(resp.webhooks)}>
+      <${WebhooksEditor} value=${resp.webhooks} onChange=${(v) => set('webhooks', v)} context=${context} /><//>
   </div>`
 }
 
@@ -285,7 +287,7 @@ export function RouteEditor({ ctx, fileIndex, idx }) {
         <${ControlCard} icon="filter" title="Match only when" summary=${describeMatch(route.match)} on=${!!route.match} onToggle=${(on) => set('match', on ? { query: {} } : undefined)} offLabel="Any request to this path">
           <${ConditionsEditor} value=${route.match} onChange=${(v) => setRoute({ ...route, match: v || {} })} params=${context.params}
             empty="Add conditions so this route answers only some requests; the others fall through to the next route." /><//>
-        <${ControlCard} icon="validate" title="Validate requests" summary=${describeValidate(route.validate)} on=${!!route.validate} onToggle=${(on) => set('validate', on ? { body: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } } } : undefined)} offLabel="Accepts any request">
+        <${ControlCard} icon="validate" title="Validate requests" summary=${describeValidate(route.validate)} on=${!!route.validate} onToggle=${(on) => set('validate', on ? { rules: { name: 'required|string|min:3|max:60' } } : undefined)} offLabel="Accepts any request">
           <${ValidateEditor} value=${route.validate} onChange=${(v) => setRoute({ ...route, validate: v })} ctx=${ctx} setValid=${validity('validate')} /><//>
         <${ControlCard} icon="shield" title="Authentication" summary=${describeAuth(route.auth)} on=${!!route.auth} onToggle=${(on) => set('auth', on ? { type: 'bearer' } : undefined)}
           offLabel=${ctx.server.auth ? 'Uses the server’s: ' + describeAuth(ctx.server.auth) : 'Anyone can call it'}>

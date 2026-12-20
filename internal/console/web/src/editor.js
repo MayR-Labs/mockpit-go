@@ -14,7 +14,7 @@ import { linter, lintGutter } from '@codemirror/lint'
 import { searchKeymap } from '@codemirror/search'
 import { tags as t } from '@lezer/highlight'
 import { html, cx, Icon, same } from './lib.js'
-import { TEMPLATE_FUNCS, TEMPLATE_KEYWORDS, TEMPLATE_DATA } from './hints.js'
+import { TEMPLATE_FUNCS, TEMPLATE_KEYWORDS, TEMPLATE_DATA, FAKE_KINDS } from './hints.js'
 
 const highlight = HighlightStyle.define([
   { tag: t.propertyName, color: 'var(--syn-key)' },
@@ -72,6 +72,8 @@ function templateCompletions(getContext) {
     const open = before.lastIndexOf('{{')
     if (open < 0 || before.lastIndexOf('}}') > open) return null
     const { params = [], partials = [] } = getContext() || {}
+    const fm = /fake\s+"([A-Za-z]*)$/.exec(before)
+    if (fm) return { from: ctx.pos - fm[1].length, options: FAKE_KINDS.map(([k, info]) => ({ label: k, type: 'constant', detail: info })) }
     const tm = /template\s+"([^"]*)$/.exec(before)
     if (tm) return { from: ctx.pos - tm[1].length, options: partials.map((p) => ({ label: p, type: 'variable', detail: 'partial' })) }
     const pm = /\.params\.([A-Za-z0-9_]*)$/.exec(before)
@@ -94,6 +96,11 @@ function language(lang) {
 const INSERTS = [
   ['Fake data', [['Full name', '{{ name }}'], ['Email', '{{ email }}'], ['UUID', '{{ uuid }}'], ['Number 1–100', '{{ number 1 100 }}'], ['Sentence', '{{ sentence }}'],
     ['Company', '{{ company }}'], ['City', '{{ city }}'], ['Phone', '{{ phone }}'], ['Pick one', '{{ pick "new" "paid" "shipped" }}'], ['Yes/no', '{{ bool }}']]],
+  ['More fake data', [['Address', '{{ fake "address" }}'], ['Avatar URL', '{{ fake "avatar" }}'], ['Image URL', '{{ fake "imageUrl" }}'],
+    ['Job title', '{{ fake "jobTitle" }}'], ['Product', '{{ fake "product" }}'], ['Price', '{{ fake "price" }}'], ['Currency', '{{ fake "currency" }}'],
+    ['Card number (test)', '{{ fake "creditCard" }}'], ['IBAN', '{{ fake "iban" }}'], ['Zip code', '{{ fake "zip" }}'], ['Latitude', '{{ fake "latitude" }}'],
+    ['Longitude', '{{ fake "longitude" }}'], ['Country code', '{{ fake "countryCode" }}'], ['User agent', '{{ fake "userAgent" }}'], ['Slug', '{{ fake "slug" }}'],
+    ['Hex color', '{{ fake "hexColor" }}'], ['Future date', '{{ fake "futureDate" }}'], ['Any kind…', '{{ fake "" }}']]],
   ['Dates', [['Now (ISO)', '{{ now "iso" }}'], ['Unix time', '{{ timestamp }}'], ['A week ago', '{{ date "-7d" "iso" }}'], ['Tomorrow', '{{ date "+1d" "2006-01-02" }}']]],
   ['Request', [['Path parameter', '{{ .params.id }}'], ['Query parameter', '{{ .query.page }}'], ['Body field', '{{ .body.name }}'],
     ['Header', '{{ index .headers "x-request-id" }}'], ['Method', '{{ .method }}'], ['Whole body as JSON', '{{ json .body }}']]],

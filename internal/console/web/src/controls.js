@@ -5,7 +5,7 @@ import { useState } from 'preact/hooks'
 import { html, cx, Icon, bytes, isEmpty } from './lib.js'
 import { Field, Input, NumberInput, Select, Segmented, Toggle, Combo, Chips, KeyValue, Rate, useRows } from './ui.js'
 import { Code, JsonValue } from './editor.js'
-import { MATCH_SOURCES, OPERATORS, REQUEST_HEADERS, RESPONSE_HEADERS, CONTENT_TYPES, DURATIONS, STATUS } from './hints.js'
+import { MATCH_SOURCES, OPERATORS, REQUEST_HEADERS, RESPONSE_HEADERS, CONTENT_TYPES, DURATIONS, STATUS, RULE_PRESETS } from './hints.js'
 
 export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', '*']
 const kindOf = (op) => (OPERATORS.find((o) => o[0] === op) || [])[2] || 'text'
@@ -309,14 +309,45 @@ function SchemaInput({ label, value, onChange, ctx, names, simpleTypes, setValid
 
 export function describeValidate(v) {
   if (!v) return ''
-  const parts = ['body', 'query', 'headers'].filter((k) => v[k] !== undefined)
-  return parts.length ? `Checks the ${parts.join(', ')}; failures get ${v.status || 422}` : 'Nothing checked yet'
+  const parts = ['body', 'query', 'headers'].filter((k) => v[k] !== undefined).map((k) => 'the ' + k)
+  const n = Object.keys(v.rules || {}).length
+  if (n) parts.unshift(`${n} field rule${n > 1 ? 's' : ''}`)
+  return parts.length ? `Checks ${parts.join(', ')}; failures get ${v.status || 422}` : 'Nothing checked yet'
+}
+
+// rulesAsText shows list and object rule forms as one pipe string
+function rulesAsText(rules) {
+  if (!rules) return undefined
+  const out = {}
+  for (const [k, r] of Object.entries(rules)) {
+    if (typeof r === 'string') out[k] = r
+    else if (Array.isArray(r)) out[k] = r.join('|')
+    else if (r && typeof r === 'object') {
+      const parts = []
+      if (r.type) parts.push(r.type)
+      for (const [name, a] of Object.entries(r)) {
+        if (name === 'type' || name === 'rules' || a === false || a == null) continue
+        parts.push(a === true ? name : `${name}:${Array.isArray(a) ? a.join(',') : a}`)
+      }
+      if (r.rules) parts.push(Array.isArray(r.rules) ? r.rules.join('|') : r.rules)
+      out[k] = parts.join('|')
+    }
+  }
+  return out
 }
 
 export function ValidateEditor({ value, onChange, ctx, setValid }) {
   const v = value || {}
   const set = (k, x) => onChange({ ...v, [k]: x === '' && k === 'status' ? undefined : x })
   return html`<div class="stack">
+    <div class="schema-input">
+      <div class="schema-head"><strong>Field rules</strong><span class="muted">Laravel style, checked on the query and body together</span></div>
+      <${KeyValue} value=${rulesAsText(v.rules)} onChange=${(x) => set('rules', x)} keyPlaceholder="field, e.g. name or items.*.qty"
+        valuePlaceholder="required|string|min:3|max:60" valueSuggestions=${() => RULE_PRESETS} addLabel="Add field rule" />
+      <details class="muted"><summary>Custom messages</summary>
+        <${KeyValue} value=${v.messages} onChange=${(x) => set('messages', x)} keyPlaceholder="name.required, or min" valuePlaceholder="We need your :attribute" monoValue=${false} addLabel="Add message" />
+      </details>
+    </div>
     <${SchemaInput} label="Body" value=${v.body} onChange=${(x) => set('body', x)} ctx=${ctx} setValid=${setValid} />
     <${SchemaInput} label="Query parameters" value=${v.query} onChange=${(x) => set('query', x)} ctx=${ctx} simpleTypes setValid=${setValid} />
     <${SchemaInput} label="Headers" value=${v.headers} onChange=${(x) => set('headers', x)} ctx=${ctx} names=${REQUEST_HEADERS} simpleTypes setValid=${setValid} />
@@ -352,6 +383,37 @@ export function CookiesEditor({ value, onChange }) {
       </div>
     </div>`)}
     <button type="button" class="add-btn" onClick=${() => onChange([...list, { name: '', value: '', httpOnly: true }])}><${Icon} name="plus" size=${16} />Add cookie</button>
+  </div>`
+}
+
+// ---------- webhooks ----------
+
+export function WebhooksEditor({ value, onChange, context }) {
+  const list = value || []
+  const put = (i, wh) => onChange(list.map((w, j) => (j === i ? wh : w)))
+  const set = (i, k, v) => put(i, { ...list[i], [k]: isEmpty(v) ? undefined : v })
+  return html`<div class="stack">
+    <p class="muted">Requests mockpit sends after answering, e.g. a payment provider's callback. Every field can use templates over the request, like <code>{{ .body.callbackUrl }}</code>.</p>
+    ${list.map((w, i) => {
+      const mode = w.body !== undefined && w.json === undefined ? 'text' : 'json'
+      const switchMode = (m) => put(i, { ...w, json: m === 'json' ? (w.json ?? { event: 'created', id: '{{ .params.id }}' }) : undefined, body: m === 'text' ? (w.body ?? '') : undefined })
+      return html`<div class="sub-card">
+        <div class="row">
+          <${Field} label="URL" wide><${Input} value=${w.url} onInput=${(v) => set(i, 'url', v)} placeholder="https://example.com/hooks/orders" mono /><//>
+          <${Field} label="Method"><${Select} value=${w.method || 'POST'} options=${['POST', 'PUT', 'PATCH', 'GET', 'DELETE']} onChange=${(v) => set(i, 'method', v === 'POST' ? undefined : v)} /><//>
+          <${Field} label="Send after"><${NumberInput} value=${w.delay} onChange=${(v) => set(i, 'delay', v)} min="0" placeholder="0" suffix="ms" /><//>
+        </div>
+        <${Field} label="Headers"><${KeyValue} value=${w.headers} onChange=${(v) => set(i, 'headers', v)} keyPlaceholder="Header" valuePlaceholder="Value (templates work)"
+          keySuggestions=${['Authorization', 'X-Signature', 'X-Event', 'Content-Type']} addLabel="Add header" /><//>
+        <div class="schema-head"><strong>Body</strong><${Segmented} size="small" value=${mode} options=${[['json', 'JSON'], ['text', 'Text']]} onChange=${switchMode} /></div>
+        ${mode === 'json'
+          ? html`<${JsonValue} value=${w.json} onChange=${(v) => set(i, 'json', v)} minLines=${4} context=${context} />`
+          : html`<${Code} value=${w.body || ''} onChange=${(v) => set(i, 'body', v)} lang="text" minLines=${3} context=${context} />`}
+        <div class="inline"><span class="spacer"></span>
+          <button type="button" class="link-btn danger" onClick=${() => onChange(list.filter((_, j) => j !== i).length ? list.filter((_, j) => j !== i) : undefined)}><${Icon} name="trash" size=${15} />Remove</button></div>
+      </div>`
+    })}
+    <button type="button" class="add-btn" onClick=${() => onChange([...list, { url: '', json: { event: 'created', id: '{{ uuid }}' } }])}><${Icon} name="plus" size=${16} />Add webhook</button>
   </div>`
 }
 

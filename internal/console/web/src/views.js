@@ -1,7 +1,7 @@
 // Templates & partials, resources, data files, server settings and history.
 import { useState, useEffect, useCallback } from 'preact/hooks'
 import { html, cx, clone, same, go, prune, isEmpty, methodClass, bytes, pretty, Icon, PathText } from './lib.js'
-import { Field, Input, NumberInput, Select, Segmented, Toggle, Combo, ControlCard, Card, Empty, PageHeader } from './ui.js'
+import { Field, Input, NumberInput, Select, Segmented, Toggle, Combo, Chips, ControlCard, Card, Empty, PageHeader } from './ui.js'
 import { Code, JsonValue } from './editor.js'
 import {
   METHODS, AuthEditor, describeAuth, RateLimitEditor, describeRate, ChaosEditor, describeChaos, DelayEditor, describeDelay,
@@ -277,7 +277,32 @@ export function ServerView({ ctx }) {
       ${hist.enabled !== false && html`<div class="row">
         <${Field} label="Keep the newest"><${NumberInput} value=${hist.keep} onChange=${(v) => set('history', prune({ ...hist, keep: v }))} placeholder="5000" suffix="requests" /><//>
         <${Field} label="Body size kept"><${NumberInput} value=${hist.maxBodyBytes} onChange=${(v) => set('history', prune({ ...hist, maxBodyBytes: v }))} placeholder="65536" suffix="bytes" /><//>
+        <${Field} label="Delete after" help="Hourly. run --auto-prune overrides it."><${NumberInput} value=${hist.pruneDays} onChange=${(v) => set('history', prune({ ...hist, pruneDays: v }))} min="1" placeholder="never" suffix="days" /><//>
       </div>`}
+    <//>
+    <${Card} title="API docs" icon="globe" description=${html`OpenAPI docs at <code>${ctx.info.docs?.path || '/__docs'}</code>. Choose who can read them on the Access page.`}>
+      <div class="row">
+        <${Field} label="Title"><${Input} value=${srv.docs?.title} onInput=${(v) => set('docs', prune({ ...srv.docs, title: v || undefined }))} placeholder="mockpit API" /><//>
+        <${Field} label="Description"><${Input} value=${srv.docs?.description} onInput=${(v) => set('docs', prune({ ...srv.docs, description: v || undefined }))} placeholder="Mock API served by mockpit." /><//>
+      </div>
+    <//>
+    <${Card} title="HTTPS" icon="shield" description="For a server with a domain: mockpit gets free Let's Encrypt certificates and renews them (ports 443 and 80). Needs a restart.">
+      <div class="row">
+        <${Field} label="Domains"><${Chips} value=${srv.tls?.domains} onChange=${(v) => set('tls', prune({ ...srv.tls, domains: isEmpty(v) ? undefined : v }))} placeholder="mock.example.com" /><//>
+        <${Field} label="Email" hint="optional" help="For expiry notices."><${Input} value=${srv.tls?.email} onInput=${(v) => set('tls', prune({ ...srv.tls, email: v || undefined }))} placeholder="you@example.com" /><//>
+      </div>
+      <div class="row">
+        <${Field} label="Or your certificate file" hint="PEM"><${Input} value=${srv.tls?.cert} onInput=${(v) => set('tls', prune({ ...srv.tls, cert: v || undefined }))} placeholder="/etc/ssl/mock.crt" mono /><//>
+        <${Field} label="and its key file"><${Input} value=${srv.tls?.key} onInput=${(v) => set('tls', prune({ ...srv.tls, key: v || undefined }))} placeholder="/etc/ssl/mock.key" mono /><//>
+      </div>
+    <//>
+    <${Card} title="Monitoring" icon="history" description=${html`<code>/__health</code> is always on for load balancers. <code>/__metrics</code> serves Prometheus metrics.`}>
+      <${Toggle} checked=${srv.metrics?.enabled !== false} onChange=${(on) => set('metrics', prune({ ...srv.metrics, enabled: on ? undefined : false }))} label="Serve /__metrics" />
+      ${srv.metrics?.enabled !== false && html`<div class="row"><${Field} label="Scraper token" hint="optional" help="When set, Prometheus sends Authorization: Bearer <token>.">
+        <${Input} value=${srv.metrics?.token} onInput=${(v) => set('metrics', prune({ ...srv.metrics, token: v || undefined }))} placeholder="none" mono /><//></div>`}
+    <//>
+    <${Card} title="Fake data" icon="refresh" description="With a seed, fake values come out the same on every run, which helps tests and screenshots.">
+      <div class="row"><${Field} label="Seed"><${NumberInput} value=${srv.fakeSeed} onChange=${(v) => set('fakeSeed', v)} min="0" placeholder="random" /><//></div>
     <//>
     <${SaveBar} dirty=${dirty} bad=${bad} busy=${ctx.busy} onSave=${save} onDiscard=${() => setSrv(clone(original))} />
   </div>`

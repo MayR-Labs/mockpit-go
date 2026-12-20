@@ -117,12 +117,22 @@ func writeNode(b *bytes.Buffer, n *yaml.Node) error {
 
 // jsonToYAML parses JSON as YAML (JSON is YAML's flow style) and re-emits it
 // in block style, keeping key order
-func jsonToYAML(js []byte) ([]byte, error) {
+func jsonToYAML(js []byte) ([]byte, error) { return jsonToYAMLKeeping(js, nil) }
+
+// jsonToYAMLKeeping is jsonToYAML that also carries the comments of old (the
+// file being replaced) over to the keys and items still there
+func jsonToYAMLKeeping(js, old []byte) ([]byte, error) {
 	var n yaml.Node
 	if err := yaml.Unmarshal(js, &n); err != nil {
 		return nil, err
 	}
 	blockStyle(&n)
+	if len(old) > 0 {
+		var o yaml.Node
+		if yaml.Unmarshal(old, &o) == nil {
+			copyComments(&o, &n)
+		}
+	}
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
@@ -143,4 +153,57 @@ func blockStyle(n *yaml.Node) {
 	for _, c := range n.Content {
 		blockStyle(c)
 	}
+}
+
+// copyComments moves comments from the old tree to the new one: mapping
+// values by key, sequence items by position (or by "id" when both have one)
+func copyComments(o, n *yaml.Node) {
+	if o == nil || n == nil {
+		return
+	}
+	if o.Kind == yaml.AliasNode {
+		o = o.Alias
+	}
+	n.HeadComment, n.LineComment, n.FootComment = o.HeadComment, o.LineComment, o.FootComment
+	switch {
+	case o.Kind == yaml.DocumentNode && n.Kind == yaml.DocumentNode && len(o.Content) > 0 && len(n.Content) > 0:
+		copyComments(o.Content[0], n.Content[0])
+	case o.Kind == yaml.MappingNode && n.Kind == yaml.MappingNode:
+		old := map[string][2]*yaml.Node{}
+		for i := 0; i+1 < len(o.Content); i += 2 {
+			old[o.Content[i].Value] = [2]*yaml.Node{o.Content[i], o.Content[i+1]}
+		}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if kv, ok := old[n.Content[i].Value]; ok {
+				copyComments(kv[0], n.Content[i])
+				copyComments(kv[1], n.Content[i+1])
+			}
+		}
+	case o.Kind == yaml.SequenceNode && n.Kind == yaml.SequenceNode:
+		byID := map[string]*yaml.Node{}
+		for _, c := range o.Content {
+			if id := idOf(c); id != "" {
+				byID[id] = c
+			}
+		}
+		for i, c := range n.Content {
+			if m, ok := byID[idOf(c)]; ok && idOf(c) != "" {
+				copyComments(m, c)
+			} else if i < len(o.Content) && idOf(o.Content[i]) == idOf(c) {
+				copyComments(o.Content[i], c)
+			}
+		}
+	}
+}
+
+func idOf(n *yaml.Node) string {
+	if n.Kind != yaml.MappingNode {
+		return ""
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if k := n.Content[i].Value; k == "id" || k == "name" {
+			return k + "=" + n.Content[i+1].Value
+		}
+	}
+	return ""
 }

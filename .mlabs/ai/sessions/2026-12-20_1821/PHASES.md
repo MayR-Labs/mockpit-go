@@ -6,7 +6,7 @@ Started 2026-12-20 18:21. Reference for standards: `deployer-go` (read only).
 |---|---|---|---|
 | 1 | Config + full mock engine + basic CLI | repo files (LICENSE, .gitignore, workflows, install.sh), config load/merge/save (JSON + YAML, order-preserving), JSON Schema, route matching, every request body and response type, response selection, templates/partials/templating/fake data, controls (delay, jitter, chaos, auth, validation, rate limit, error formats), CRUD resources, proxy, CORS; commands `init`, `run` (basic), `validate`, `routes`, `export` | done |
 | 2 | Run loop: history, hot reload, logging | SQLite history in `.mockpit/`, hot reload by polling, `.gitignore` offer | done |
-| 3 | Console | Vite + Preact console embedded with go:embed (built files committed), token-protected API: file editing that writes back in the file's format, server settings, history browser | pending |
+| 3 | Console | Vite + Preact console embedded with go:embed (built files committed), token-protected API: file editing that writes back in the file's format, server settings, history browser | done |
 | 4 | Import, record, doctor, docs | `import openapi`, `record --target`, `doctor`, README, docs/commands.md, docs/config.md, CHANGELOG, copilot instructions | pending |
 
 Plan change (phase 1): the original phases 1 and 2 (core engine, then controls/resources/proxy) were merged, because controls, resources and the proxy hook into request dispatch; splitting them would have meant writing stubs only to replace them.
@@ -33,3 +33,12 @@ Plan change (phase 1): the original phases 1 and 2 (core engine, then controls/r
 - `/__` paths other than the console answer 404; the console (phase 3) only answers loopback clients.
 - `run` flags: `--no-watch`, `--no-history`; warns when a reload changes host/port (needs a restart).
 - Verified: unit tests for the store and for reload/broken-edit/seed-file/history capture; manual run with live edits.
+
+### Phase 3: console (done)
+
+- `internal/console`: `//go:embed all:dist` serves the prebuilt UI; `go generate ./internal/console` rebuilds it (`web/` → `npm ci && npm run build`). Asset names carry no hash, so CI (`console` job in build.yml, using the runner's Node) rebuilds and fails if `dist/` is stale.
+- API under `<consolePath>/api/`: `info`, `files/{i}` GET/PUT, `history` list/clear, `history/{id}`, `resources/reset[?name=]`, `reload`. Every call needs `X-Mockpit-Token`; also requires a loopback `Host` (DNS rebinding) and a same-origin `Origin` when sent; the console path only answers loopback clients. Token: random per run, or `--token` / `MOCKPIT_TOKEN` (for scripts that reset resources). The link carries it in the URL fragment (`#token=`), which never reaches server logs.
+- Saving: the edit must be based on the file's current hash (409 otherwise), pass the schema, and the whole config must load and compile with it (`config.LoadWith` + `mock.New`) before anything is written; then it is written in the file's own format and the server reloads. YAML comments are carried over to keys/items still present (items matched by `id`/`name`, else position) — added after seeing the first browser test drop them.
+- UI (Preact + htm, no JSX build plugin; 41 KB): routes table in matching order, route editor (form or raw JSON; responses with body type, status, headers, when, cookies, use/weight; controls as JSON with hints; curl line), templates & partials, resources (edit, reset data, open), server settings, history with filters, live refresh, paging and request/response detail.
+- Verified: console API tests (auth, rebinding/CSRF guards, stale hash, schema and semantic rejection, edit served without restart, YAML kept block-style, history excludes console calls, resource reset); in the browser: edited the health route's body and status, saved, and curl got the new 202 response immediately; history list/detail, resources and server pages render.
+- Open: UI is checked in Chromium (built-in browser) only; no automated UI tests.

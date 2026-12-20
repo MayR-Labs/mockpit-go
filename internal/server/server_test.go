@@ -28,12 +28,23 @@ func get(t *testing.T, url string) (int, string) {
 func TestReloadHistoryAndReserved(t *testing.T) {
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "mockpit.yaml")
+	// replace a file in one step, with a modification time that moves even
+	// on coarse clocks; writing then touching it would be two changes, and
+	// the watcher could report two reloads
+	replace := func(path, content string, mtime time.Time) {
+		t.Helper()
+		tmp := path + ".tmp"
+		if err := os.WriteFile(tmp, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Chtimes(tmp, mtime, mtime)
+		if err := os.Rename(tmp, path); err != nil {
+			t.Fatal(err)
+		}
+	}
 	write := func(content string) {
 		t.Helper()
-		// make sure the modification time moves even on coarse clocks
-		_ = os.WriteFile(cfg, []byte(content), 0o644)
-		future := time.Now().Add(time.Duration(time.Now().UnixNano()%1000+1) * time.Millisecond)
-		_ = os.Chtimes(cfg, future, future)
+		replace(cfg, content, time.Now().Add(time.Duration(time.Now().UnixNano()%1000+1)*time.Millisecond))
 	}
 	write("routes:\n  - { path: /a, responses: [{ text: one }] }\nresources:\n  - { name: s, path: /s, seedFile: seed.json }\n")
 	_ = os.MkdirAll(filepath.Join(dir, "data"), 0o755)
@@ -82,9 +93,7 @@ func TestReloadHistoryAndReserved(t *testing.T) {
 	if err := wait(); err != nil {
 		t.Fatal(err)
 	}
-	_ = os.WriteFile(seed, []byte(`[{"id":1},{"id":2}]`), 0o644)
-	future := time.Now().Add(2 * time.Second)
-	_ = os.Chtimes(seed, future, future)
+	replace(seed, `[{"id":1},{"id":2}]`, time.Now().Add(2*time.Second))
 	if err := wait(); err != nil {
 		t.Fatal(err)
 	}

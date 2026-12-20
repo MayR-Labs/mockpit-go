@@ -15,7 +15,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/MayR-Labs/mockpit-go/internal/config"
 	"github.com/MayR-Labs/mockpit-go/internal/console"
+	"github.com/MayR-Labs/mockpit-go/internal/history"
 	"github.com/MayR-Labs/mockpit-go/internal/server"
 	"github.com/MayR-Labs/mockpit-go/internal/utils"
 )
@@ -27,6 +29,11 @@ var (
 	runNoWatch   bool
 	runNoHistory bool
 	runToken     string
+	runReadOnly  bool
+	runPrune     int
+	runDB        string
+	runRecord    string
+	runTLS       config.TLS
 )
 
 var runCmd = &cobra.Command{
@@ -47,9 +54,30 @@ The console (default /__console) edits routes, responses, templates,
 resources and server settings, writing back to the files in their own format,
 and browses the history. It only answers this machine, and its API needs the
 token in the printed link (new each run; set --token or MOCKPIT_TOKEN to fix
-it, e.g. for scripts that reset resources).`,
+it, e.g. for scripts that reset resources). With server.console.auth: password
+the console uses team accounts instead and answers other machines too.
+
+For servers: --read-only stops the console changing the config, --auto-prune
+deletes old history, --db stores everything in MySQL, PostgreSQL or MongoDB,
+and --tls-domain serves HTTPS with free Let's Encrypt certificates.
+/__health and /__metrics are there for load balancers and Prometheus.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		srv, err := server.New(server.Options{Paths: args, Log: os.Stderr, Quiet: runQuiet, NoHistory: runNoHistory})
+		if len(args) == 0 {
+			args = EmbeddedPaths
+		}
+		db := runDB
+		if db == "" {
+			db = os.Getenv("MOCKPIT_DATABASE_URL")
+		}
+		if db == "" && len(EmbeddedPaths) > 0 {
+			db = embeddedDB()
+		}
+		record := ""
+		if cmd.Flags().Changed("record") {
+			record = runRecord
+		}
+		srv, err := server.New(server.Options{Paths: args, Log: os.Stderr, Quiet: runQuiet, NoHistory: runNoHistory,
+			DB: db, ReadOnly: runReadOnly, PruneDays: runPrune, Record: record, Version: Version})
 		if err != nil {
 			return err
 		}
@@ -61,8 +89,23 @@ it, e.g. for scripts that reset resources).`,
 		if token == "" {
 			token = console.NewToken()
 		}
-		srv.Console = console.New(srv, token, Version)
+		con := console.New(srv, token, Version)
+		srv.Console, srv.Docs = con, con.Docs()
+		if pw := os.Getenv("MOCKPIT_DOCS_PASSWORD"); pw != "" && srv.History != nil {
+			if err := srv.History.SetSetting("docs.password", pw); err != nil {
+				return err
+			}
+		}
+		tlsCfg := mergeTLS(srv.Set().Server.TLS, cmd)
 		host, port := srv.Set().Server.Addr()
+		if tlsCfg != nil && len(tlsCfg.Domains) > 0 {
+			if s := srv.Set().Server; s == nil || s.Port == 0 {
+				port = 443
+			}
+			if s := srv.Set().Server; s == nil || s.Host == "" {
+				host = "0.0.0.0"
+			}
+		}
 		if cmd.Flags().Changed("host") {
 			host = runHost
 		}
@@ -75,14 +118,52 @@ it, e.g. for scripts that reset resources).`,
 		}
 		base := "http://" + displayAddr(ln.Addr())
 		hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second}
+		serve := func() error { return hs.Serve(ln) }
+		if tlsCfg != nil {
+			if serve, err = setupTLS(hs, ln, tlsCfg, srv.Set()); err != nil {
+				return err
+			}
+			base = "https://" + displayAddr(ln.Addr())
+			if len(tlsCfg.Domains) > 0 {
+				base = "https://" + tlsCfg.Domains[0]
+				if port != 443 {
+					base += ":" + strconv.Itoa(port)
+				}
+			}
+		}
 
 		success("mockpit %s serving %d endpoint(s)", Version, len(srv.Engine().Routes()))
 		plain("   Mock API  %s", utils.Colorize(utils.ColorCyan, base+srv.Set().Server.BasePath))
-		if set := srv.Set().Server; set.ConsoleEnabled() {
-			plain("   Console   %s", utils.Colorize(utils.ColorCyan, base+set.ConsolePath()+"/#token="+url.PathEscape(token)))
+		set := srv.Set().Server
+		if set.ConsoleEnabled() {
+			link := base + set.ConsolePath() + "/#token=" + url.PathEscape(token)
+			if set.PasswordAuth() {
+				link = base + set.ConsolePath() + "/"
+				if n, err := srv.History.CountUsers(); err == nil && n == 0 {
+					link = base + set.ConsolePath() + "/setup#token=" + url.PathEscape(token)
+					plain("   Setup     %s", utils.Colorize(utils.ColorYellow, "no console account yet: open the link below to create the first one"))
+				}
+			}
+			plain("   Console   %s", utils.Colorize(utils.ColorCyan, link))
+		}
+		if set.DocsAccess() != "off" {
+			plain("   Docs      %s %s", utils.Colorize(utils.ColorCyan, base+set.DocsPath()), utils.Colorize(utils.ColorGray, "("+set.DocsAccess()+")"))
 		}
 		if srv.History != nil {
-			plain("   History   %s", utils.Colorize(utils.ColorGray, srv.Set().HistoryPath()))
+			where := srv.Set().HistoryPath()
+			if db != "" {
+				where = history.Redact(db)
+			}
+			plain("   Database  %s", utils.Colorize(utils.ColorGray, where))
+		}
+		if runReadOnly {
+			plain("   Mode      %s", utils.Colorize(utils.ColorYellow, "read-only: the console can't change the config"))
+		}
+		if d := srv.PruneDays(); d > 0 && srv.History != nil {
+			plain("   Prune     %s", utils.Colorize(utils.ColorGray, fmt.Sprintf("history older than %d day(s), hourly", d)))
+		}
+		if record != "" {
+			plain("   Record    %s", utils.Colorize(utils.ColorGray, "unmatched requests go to "+set.Proxy.Target+" and are saved in "+record))
 		}
 		plain("")
 
@@ -102,7 +183,7 @@ it, e.g. for scripts that reset resources).`,
 			})
 		}
 		errc := make(chan error, 1)
-		go func() { errc <- hs.Serve(ln) }()
+		go func() { errc <- serve() }()
 		select {
 		case err := <-errc:
 			if !errors.Is(err, http.ErrServerClosed) {
@@ -139,5 +220,14 @@ func init() {
 	runCmd.Flags().BoolVar(&runNoWatch, "no-watch", false, "don't reload when the files change")
 	runCmd.Flags().StringVar(&runToken, "token", "", "console API token (default: $MOCKPIT_TOKEN, else random per run)")
 	runCmd.Flags().BoolVar(&runNoHistory, "no-history", false, "don't store requests in .mockpit/db.sqlite")
+	runCmd.Flags().BoolVar(&runReadOnly, "read-only", false, "serve the mock, but don't let the console change the config or data files")
+	runCmd.Flags().IntVar(&runPrune, "auto-prune", 0, "delete history older than this many days (hourly; overrides server.history.pruneDays)")
+	runCmd.Flags().StringVar(&runDB, "db", "", "database: a SQLite path, mysql://, postgres:// or mongodb:// URL (default: $MOCKPIT_DATABASE_URL, else .mockpit/db.sqlite)")
+	runCmd.Flags().StringVar(&runRecord, "record", "recorded.yaml", "send unmatched requests to server.proxy.target and save the answers as routes in this file (served at once)")
+	runCmd.Flags().Lookup("record").NoOptDefVal = "recorded.yaml"
+	runCmd.Flags().StringSliceVar(&runTLS.Domains, "tls-domain", nil, "serve HTTPS for this domain with a Let's Encrypt certificate (repeatable)")
+	runCmd.Flags().StringVar(&runTLS.Email, "tls-email", "", "email for Let's Encrypt expiry notices")
+	runCmd.Flags().StringVar(&runTLS.Cert, "tls-cert", "", "certificate file (PEM) to serve HTTPS with your own certificate")
+	runCmd.Flags().StringVar(&runTLS.Key, "tls-key", "", "private key file (PEM) for --tls-cert")
 	rootCmd.AddCommand(runCmd)
 }

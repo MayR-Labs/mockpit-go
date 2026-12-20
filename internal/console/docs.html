@@ -1,0 +1,93 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>API docs</title><style>
+:root{--bg:#0f1115;--card:#171a21;--line:#2a2f3a;--mut:#9aa3b2;--fg:#e6e6e6;--acc:#6d5dfc}
+@media(prefers-color-scheme:light){:root{--bg:#f7f7fa;--card:#fff;--line:#e3e5ea;--mut:#5d6575;--fg:#16181d}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.55 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:980px;margin:0 auto;padding:32px 20px 80px}h1{margin:0 0 4px;font-size:26px}.mut{color:var(--mut)}
+header{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:24px}
+a{color:var(--acc)}input{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;font:inherit;width:100%}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:28px 0 8px}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:6px 0}
+summary{cursor:pointer;padding:10px 14px;display:flex;gap:10px;align-items:center;list-style:none}
+.m{font:700 11px ui-monospace,monospace;padding:3px 7px;border-radius:5px;min-width:58px;text-align:center;color:#fff}
+.get{background:#2f80ed}.post{background:#27ae60}.put{background:#d68910}.patch{background:#8e44ad}.delete{background:#c0392b}.head,.options{background:#566}
+.p{font:14px ui-monospace,monospace}.s{color:var(--mut);margin-left:auto;font-size:13px;text-align:right}.lock{font-size:12px}
+.body{padding:4px 16px 14px;border-top:1px solid var(--line)}table{border-collapse:collapse;width:100%;font-size:13px}
+td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;font-size:12.5px;max-height:360px}
+.code{font:700 12px ui-monospace,monospace}#gate{max-width:360px;margin:15vh auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px}
+button{margin-top:12px;width:100%;padding:9px;border:0;border-radius:8px;background:var(--acc);color:#fff;font:600 14px system-ui;cursor:pointer}
+.err{color:#e74c3c;font-size:13px;margin-top:8px}
+</style></head><body><div id="app"></div><script>
+const base = location.pathname.replace(/\/$/, '')
+const app = document.getElementById('app')
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+const pretty = (v) => esc(JSON.stringify(v, null, 2))
+let etag = ''
+
+async function load(silent) {
+  const headers = {}
+  const t = sessionStorage.getItem('mockpit-token')
+  if (t) headers['X-Mockpit-Token'] = t
+  const res = await fetch(base + '/openapi.json', { headers, credentials: 'same-origin' })
+  const body = await res.json().catch(() => ({}))
+  if (res.status === 401) return gate(body)
+  if (!res.ok) { app.innerHTML = `<main><p class="err">${esc(body.message || res.status)}</p></main>`; return }
+  const sig = JSON.stringify(body)
+  if (silent && sig === etag) return
+  etag = sig
+  render(body)
+}
+
+function gate(body) {
+  etag = ''
+  const pw = body.access === 'password', team = body.access === 'team'
+  const tokenField = team && !/Sign in/.test(body.message)
+  app.innerHTML = `<form id="gate"><h1>API docs</h1><p class="mut">${esc(body.message)}</p>
+    ${pw || tokenField ? `<input id="pw" type="password" placeholder="${pw ? 'Docs password' : 'Console token'}" autofocus><button>Open the docs</button>` : `<a href="/__console/login">Sign in</a>`}
+    <div class="err" id="err"></div></form>`
+  const f = document.getElementById('gate')
+  f.onsubmit = async (e) => {
+    e.preventDefault()
+    const v = document.getElementById('pw').value
+    if (tokenField) { sessionStorage.setItem('mockpit-token', v); return load() }
+    const r = await fetch(base + '/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: v }) })
+    if (r.ok) return load()
+    document.getElementById('err').textContent = (await r.json().catch(() => ({}))).message || 'Wrong password.'
+  }
+}
+
+function schemaBlock(title, s) { return s ? `<h4>${title}</h4><pre>${pretty(s)}</pre>` : '' }
+
+function render(doc) {
+  document.title = doc.info.title
+  const groups = {}
+  for (const [path, ops] of Object.entries(doc.paths || {}))
+    for (const [m, op] of Object.entries(ops)) (groups[(op.tags || ['other'])[0]] ||= []).push({ path, m, op })
+  let html = `<main><header><div><h1>${esc(doc.info.title)}</h1><div class="mut">${esc(doc.info.description)}</div></div>
+    <div class="mut" style="text-align:right;font-size:13px">OpenAPI ${esc(doc.openapi)} · v${esc(doc.info.version)}<br><a href="${base}/openapi.json" download="openapi.json">Download openapi.json</a></div></header>`
+  for (const [tag, ops] of Object.entries(groups).sort()) {
+    html += `<h2>${esc(tag)}</h2>`
+    for (const { path, m, op } of ops.sort((a, b) => a.path.localeCompare(b.path))) {
+      const params = op.parameters || []
+      html += `<details><summary><span class="m ${m}">${m.toUpperCase()}</span><span class="p">${esc(path)}</span>${op.security ? '<span class="lock" title="Needs auth">🔒</span>' : ''}<span class="s">${esc(op.summary)}</span></summary><div class="body">`
+      if (params.length) html += `<h4>Parameters</h4><table><tr><th>Name</th><th>In</th><th>Required</th><th>Schema</th></tr>${params.map((p) => `<tr><td class="p">${esc(p.name)}</td><td>${esc(p.in)}</td><td>${p.required ? 'yes' : ''}</td><td class="p">${esc(JSON.stringify(p.schema || {}))}</td></tr>`).join('')}</table>`
+      const rb = op.requestBody?.content?.['application/json']?.schema
+      html += schemaBlock('Request body', rb)
+      html += `<h4>Responses</h4>`
+      for (const [code, r] of Object.entries(op.responses || {})) {
+        const [ct, media] = Object.entries(r.content || {})[0] || []
+        html += `<div><span class="code">${esc(code)}</span> ${esc(r.description)} ${ct ? `<span class="mut">· ${esc(ct)}</span>` : ''}</div>`
+        if (media?.example !== undefined) html += `<pre>${typeof media.example === 'string' ? esc(media.example) : pretty(media.example)}</pre>`
+      }
+      html += `</div></details>`
+    }
+  }
+  app.innerHTML = html + '</main>'
+}
+
+load()
+// re-check access often, so a changed password or ended session closes the docs
+setInterval(() => load(true), 30000)
+addEventListener('focus', () => load(true))
+</script></body></html>

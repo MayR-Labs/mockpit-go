@@ -34,7 +34,45 @@ type Server struct {
 	Errors       *ErrorFormat      `json:"errors,omitempty"`
 	Proxy        *Proxy            `json:"proxy,omitempty"`
 	History      *History          `json:"history,omitempty"`
+	Docs         *Docs             `json:"docs,omitempty"`
+	Metrics      *Metrics          `json:"metrics,omitempty"`
+	TLS          *TLS              `json:"tls,omitempty"`
+	FakeSeed     *uint64           `json:"fakeSeed,omitempty"` // repeatable fake data
 	Controls
+}
+
+// Docs serves OpenAPI documentation of the mock at /__docs
+type Docs struct {
+	Access      string `json:"access,omitempty"` // public (default), team, password, off
+	Path        string `json:"path,omitempty"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+// Metrics serves Prometheus metrics at /__metrics
+type Metrics struct {
+	Enabled *bool  `json:"enabled,omitempty"`
+	Token   string `json:"token,omitempty"` // required as a bearer token when set
+}
+
+// TLS serves HTTPS, with certificate files or Let's Encrypt certificates
+// for the domains
+type TLS struct {
+	Domains  []string `json:"domains,omitempty"`
+	Email    string   `json:"email,omitempty"`
+	CacheDir string   `json:"cacheDir,omitempty"` // default .mockpit/certs
+	Cert     string   `json:"cert,omitempty"`
+	Key      string   `json:"key,omitempty"`
+}
+
+// Webhook is a request mockpit sends after answering
+type Webhook struct {
+	URL     string            `json:"url"`
+	Method  string            `json:"method,omitempty"` // default POST
+	Headers map[string]string `json:"headers,omitempty"`
+	JSON    json.RawMessage   `json:"json,omitempty"`
+	Body    string            `json:"body,omitempty"`
+	Delay   *int              `json:"delay,omitempty"` // milliseconds after the response
 }
 
 // Controls are behaviours set globally (server) and per route or resource.
@@ -51,6 +89,9 @@ type Controls struct {
 type Console struct {
 	Enabled *bool  `json:"enabled,omitempty"`
 	Path    string `json:"path,omitempty"`
+	Auth    string `json:"auth,omitempty"` // token (default) or password
+	// Remote lets token mode answer other machines (password mode always does)
+	Remote bool `json:"remote,omitempty"`
 }
 
 // CORS configures cross-origin headers (on by default)
@@ -84,6 +125,7 @@ type History struct {
 	Enabled      *bool `json:"enabled,omitempty"`
 	MaxBodyBytes int   `json:"maxBodyBytes,omitempty"`
 	Keep         int   `json:"keep,omitempty"`
+	PruneDays    int   `json:"pruneDays,omitempty"` // delete entries older than this
 }
 
 // Auth checks credentials. Bad or missing credentials get 401; valid ones
@@ -169,6 +211,7 @@ type Response struct {
 	Redirect    string            `json:"redirect,omitempty"`
 	Delay       *int              `json:"delay,omitempty"`
 	NoTemplate  bool              `json:"noTemplate,omitempty"`
+	Webhooks    []*Webhook        `json:"webhooks,omitempty"`
 }
 
 // Cookie is set on a response
@@ -189,7 +232,11 @@ type Validate struct {
 	Body    json.RawMessage `json:"body,omitempty"`
 	Query   json.RawMessage `json:"query,omitempty"`
 	Headers json.RawMessage `json:"headers,omitempty"`
-	Status  int             `json:"status,omitempty"` // default 422
+	// Rules are Laravel-style field rules checked against the query and
+	// body merged (body wins), e.g. {"name": "required|string|min:3"}
+	Rules    map[string]any    `json:"rules,omitempty"`
+	Messages map[string]string `json:"messages,omitempty"`
+	Status   int               `json:"status,omitempty"` // default 422
 }
 
 // Resource is a seeded collection served with full CRUD
@@ -211,6 +258,7 @@ const (
 	DefaultHost        = "127.0.0.1"
 	DefaultConsolePath = "/__console"
 	DefaultDataDir     = ".mockpit/data"
+	DefaultDocsPath    = "/__docs"
 	ReservedPrefix     = "/__"
 )
 
@@ -252,4 +300,30 @@ func trimSlashes(p string) string {
 		p = p[:len(p)-1]
 	}
 	return p
+}
+
+// PasswordAuth reports whether the console uses accounts instead of the token
+func (s *Server) PasswordAuth() bool {
+	return s != nil && s.Console != nil && s.Console.Auth == "password"
+}
+
+// DocsAccess returns public, team, password or off
+func (s *Server) DocsAccess() string {
+	if s != nil && s.Docs != nil && s.Docs.Access != "" {
+		return s.Docs.Access
+	}
+	return "public"
+}
+
+// DocsPath returns the docs mount path
+func (s *Server) DocsPath() string {
+	if s != nil && s.Docs != nil && s.Docs.Path != "" {
+		return "/" + trimSlashes(s.Docs.Path)
+	}
+	return DefaultDocsPath
+}
+
+// MetricsEnabled reports whether /__metrics is served
+func (s *Server) MetricsEnabled() bool {
+	return s == nil || s.Metrics == nil || s.Metrics.Enabled == nil || *s.Metrics.Enabled
 }

@@ -49,6 +49,48 @@ jobs:
           files: ./coverage.txt
           fail_ci_if_error: false
 
+  databases:
+    name: Database adapters
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: mockpit
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping -proot" --health-interval=5s --health-timeout=5s --health-retries=20
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mockpit
+        ports: ['5432:5432']
+        options: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=5s --health-retries=20
+      mongo:
+        image: mongo:8
+        ports: ['27017:27017']
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26'
+          check-latest: true
+
+      - name: Run the store tests on MySQL, PostgreSQL and MongoDB
+        env:
+          MOCKPIT_TEST_MYSQL: mysql://root:root@127.0.0.1:3306/mockpit
+          MOCKPIT_TEST_POSTGRES: postgres://postgres:postgres@127.0.0.1:5432/mockpit?sslmode=disable
+          MOCKPIT_TEST_MONGO: mongodb://127.0.0.1:27017/mockpit
+        run: go test -tags mongo -v -run TestLiveDatabases ./internal/history/
+
   build:
     name: Build
     runs-on: ubuntu-latest

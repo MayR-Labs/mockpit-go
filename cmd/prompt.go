@@ -3,6 +3,9 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"os"
+
+	"golang.org/x/term"
 	"strconv"
 	"strings"
 
@@ -96,4 +99,12 @@ func confirmDefault(question string, def bool) (bool, error) {
 	default:
 		return false, nil
 	}
+}
+
+// promptSecret reads a line without echoing it
+func promptSecret(label string) (string, error) {
+	fmt.Fprintf(os.Stderr, "%s: ", label)
+	b, err := term.ReadPassword(int(os.Stdin.Fd()))
+	fmt.Fprintln(os.Stderr)
+	return string(b), err
 }

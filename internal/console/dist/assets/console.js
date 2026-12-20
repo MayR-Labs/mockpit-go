@@ -587,7 +587,36 @@
     ${i===`request`?O`<h4>Headers</h4><${mV} headers=${n.requestHeaders} />
         <h4>Body</h4><${hV} text=${n.requestBody} b64=${n.requestBodyBase64} size=${n.requestSize} truncated=${n.requestTruncated} headers=${n.requestHeaders} />`:O`<h4>Headers</h4><${mV} headers=${n.responseHeaders} />
         <h4>Body</h4><${hV} text=${n.responseBody} b64=${n.responseBodyBase64} size=${n.responseSize} truncated=${n.responseTruncated} headers=${n.responseHeaders} />`}
-  </aside>`}function _V(e,t){for(let n of e.docs){let e=(n.doc.routes||[]).findIndex(e=>e.id===t);if(e>=0)return`#/routes/${n.index}/${e}`;let r=(n.doc.resources||[]).findIndex(e=>e.name===t);if(r>=0)return`#/resources/${n.index}/${r}`}return`#/routes`}function vV({onToken:e}){let[t,n]=D(``);return O`<div class="center"><div class="lock">
+  </aside>`}function _V(e,t){for(let n of e.docs){let e=(n.doc.routes||[]).findIndex(e=>e.id===t);if(e>=0)return`#/routes/${n.index}/${e}`;let r=(n.doc.resources||[]).findIndex(e=>e.name===t);if(r>=0)return`#/resources/${n.index}/${r}`}return`#/routes`}function vV({ctx:e}){let[t,n]=D(null),[r,i]=D({username:``,password:``}),[a,o]=D(``),s=async()=>{let t=await e.call(`/access`);t&&(n(t),o(t.docs.password||``))};if(Ee(()=>{s()},[]),!t)return O`<div class="page"><p class="muted">Loading…</p></div>`;let c=t.readOnly,l=async t=>{if(!confirm(t===`password`?`Switch to team accounts? The console will ask you to create the first account, then everyone signs in with a username and password, from any machine.`:`Switch back to the token link? The console will only answer this machine again, and signed-in teammates lose access.`))return;let n=await e.call(`/access/mode`,{method:`PUT`,body:{mode:t}});n&&(location.href=n.next)},u=async t=>{t.preventDefault();try{await gt(`/users`,{method:`POST`,body:r}),i({username:``,password:``}),e.toast(`Added ${r.username}`),s()}catch(e){alert(e.message)}},d=async t=>{let n=prompt(`New password for ${t} (8+ characters)`);n&&(await e.call(`/users/${encodeURIComponent(t)}/password`,{method:`PUT`,body:{password:n}}),e.toast(`Changed the password of ${t}`))},f=async t=>{confirm(`Remove ${t}? They are signed out at once.`)&&(await e.call(`/users/${encodeURIComponent(t)}`,{method:`DELETE`}),s())},p=async t=>{await e.call(`/access/docs`,{method:`PUT`,body:t}),e.toast(t.docsPassword===void 0?`Docs access saved`:`Docs password saved: readers with the old one are signed out`),s()};return O`<div class="page">
+    <${xn} title="Access" description="Who can open this console and read the API docs." />
+    ${c&&O`<p class="muted">mockpit runs with <code>--read-only</code>: the sign-in mode and docs access come from the config file. Accounts and the docs password can still change.</p>`}
+    <${yn} title="Console sign-in" icon="shield" description=${t.mode===`password`?`Team accounts: everyone signs in with a username and password, from any machine.`:`Token link: only this machine, with the link mockpit run prints. Switch to team accounts to deploy mockpit for a team.`}>
+      ${!c&&(t.mode===`password`?O`<button class="ghost" onClick=${()=>l(`token`)}>Switch back to the token link</button>`:O`<button onClick=${()=>l(`password`)} disabled=${!t.database}>Use team accounts</button>
+          ${!t.database&&O`<p class="muted">Needs the database: run without --no-history, or with --db.</p>`}`)}
+    <//>
+    ${t.mode===`password`&&O`<${yn} title="Team accounts" icon="shield" description=${`Signed in as ${t.user}.`}>
+      <table class="table"><tbody>${(t.users||[]).map(e=>O`<tr>
+        <td class="mono">${e.username}</td><td class="muted">since ${new Date(e.created).toLocaleDateString()}</td>
+        <td style="text-align:right"><button class="ghost small" onClick=${()=>d(e.username)}>Set password</button>
+        <button class="ghost small" onClick=${()=>f(e.username)} disabled=${e.username===t.user}>Remove</button></td></tr>`)}</tbody></table>
+      <form class="row" onSubmit=${u}>
+        <${j} label="Username"><${M} value=${r.username} onInput=${e=>i({...r,username:e})} placeholder="ada" mono /><//>
+        <${j} label="Password" help="8 characters or more."><${M} type="password" value=${r.password} onInput=${e=>i({...r,password:e})} /><//>
+        <${j} label=" "><button type="submit" disabled=${!r.username||r.password.length<8}>Add account</button><//>
+      </form>
+    <//>`}
+    <${yn} title="API docs" icon="globe" description=${O`OpenAPI docs of this mock at <a href=${t.docs.path} target="_blank" rel="noopener"><code>${t.docs.path}</code></a>.`}>
+      <div class="row">
+        <${j} label="Who can read them">
+          ${c?O`<code>${t.docs.access}</code>`:O`<${un} value=${t.docs.access} onChange=${e=>p({access:e})} options=${[[`public`,`Anyone`],[`team`,`Console users only`],[`password`,`Anyone with the docs password`],[`off`,`Nobody (turned off)`]]} />`}
+        <//>
+      </div>
+      ${t.docs.access===`password`&&O`<form class="row" onSubmit=${e=>{e.preventDefault(),p({docsPassword:a})}}>
+        <${j} label="Docs password" help="One shared password, stored as plain text so you can share it. Changing it signs every reader out."><${M} value=${a} onInput=${o} mono /><//>
+        <${j} label=" "><button type="submit" disabled=${a===(t.docs.password||``)}>Save password</button><//>
+      </form>`}
+    <//>
+  </div>`}function yV({onToken:e}){let[t,n]=D(``);return O`<div class="center"><div class="lock">
     <${on} size=${44} />
     <h1>mockpit console</h1>
     <p class="eyebrow">Made by MLabs</p>
@@ -596,7 +625,7 @@
       <input class="mono" placeholder="token" autoFocus value=${t} onInput=${e=>n(e.target.value)} />
       <button type="submit">Open</button>
     </form>
-  </div></div>`}function yV({ctx:e,view:t,open:n,onClose:r}){let i=t=>e.docs.reduce((e,n)=>e+(Array.isArray(n.doc[t])?n.doc[t].length:Object.keys(n.doc[t]||{}).length),0),a=[[`routes`,`Routes`,`routes`,i(`routes`)],[`resources`,`Resources`,`resources`,i(`resources`)],[`templates`,`Templates`,`templates`,i(`templates`)+i(`partials`)],[`files`,`Data files`,`files`,e.data.files.length],[`history`,`History`,`history`],[`server`,`Server`,`server`]],[o,s]=D(!1);return O`<aside class=${k(`sidebar`,n&&`open`)} aria-label="Navigation">
+  </div></div>`}function bV({ctx:e,view:t,open:n,onClose:r}){let i=t=>e.docs.reduce((e,n)=>e+(Array.isArray(n.doc[t])?n.doc[t].length:Object.keys(n.doc[t]||{}).length),0),a=[[`routes`,`Routes`,`routes`,i(`routes`)],[`resources`,`Resources`,`resources`,i(`resources`)],[`templates`,`Templates`,`templates`,i(`templates`)+i(`partials`)],[`files`,`Data files`,`files`,e.data.files.length],[`history`,`History`,`history`],[`server`,`Server`,`server`],[`access`,`Access`,`shield`]],[o,s]=D(!1);return O`<aside class=${k(`sidebar`,n&&`open`)} aria-label="Navigation">
     <div class="side-head">
       <a class="brand" href="#/routes" onClick=${r}><${on} size=${30} /><span class="brand-name"><span>mockpit</span><small>by MLabs</small></span></a>
       <button class="icon-btn only-mobile" aria-label="Close menu" onClick=${r}><${A} name="x" size=${20} /></button>
@@ -612,16 +641,17 @@
           <button class="ghost small" onClick=${e.reload} title="Read the files again"><${A} name="refresh" size=${14} />Reload</button>
         </div>
       </div>
-      <p class="side-meta">${e.docs.map(e=>e.name).join(`, `)} · ${e.info.endpoints.length} endpoints</p>
+      <p class="side-meta">${e.docs.map(e=>e.name).join(`, `)} · ${e.info.endpoints.length} endpoints${e.info.readOnly?` · read-only`:``}</p>
+      ${e.info.user&&O`<form method="post" action="./logout" class="side-meta">Signed in as <b>${e.info.user}</b> · <button class="ghost small" type="submit">Sign out</button></form>`}
       <a class="made-by" href="https://opensource.mlabs.ng" target="_blank" rel="noopener"><span>mockpit v${e.info.version.replace(/^v/,``)}</span><span>Made by <b>MLabs</b></span></a>
     </div>
-  </aside>`}pt(),function(t,n){var r,i,a,o;e.__&&e.__(t,n),n.nodeType==9&&(n=n.documentElement),i=(r=t&&32&t.__u)?null:n.__k,n.__k=v(y,{children:[t]}),a=[],o=[],ae(n,n.__k,i||d,d,n.namespaceURI,i?null:n.firstChild?h.call(n.childNodes):null,a,i?i.__e:n.firstChild,r,o),ce(a,n.__k,o),n.__k.props.children=null}(O`<${function(){let e=Ct(),[t,n]=D(pt()),[r,i]=D(null),[a,o]=D([]),[s,c]=D({dir:``,files:[]}),[l,u]=D(``),[d,f]=D(``),[p,m]=D(!1),[h,g]=D(!1),_=async(e,t)=>{try{return await gt(e,t)}catch(e){return e.status===401&&n(null),u(e.message),null}},v=async()=>{let e=await _(`/data`);e&&c(e)},y=async()=>{let e=await _(`/info`);if(!e)return;let t=await Promise.all(e.files.map(e=>_(`/files/`+e.index)));t.some(e=>!e)||(i(e),o(t.map((t,n)=>({...t,...e.files[n],hash:t.hash}))),v())};if(Ee(()=>{t&&y()},[t]),Ee(()=>{if(d){let e=setTimeout(()=>f(``),2600);return()=>clearTimeout(e)}},[d]),Ee(()=>{g(!1),window.scrollTo(0,0)},[e[0],e[1],e[2]]),!t)return O`<${vV} onToken=${()=>n(pt())} />`;if(!r)return O`<div class="center"><div class="lock"><${on} size=${44} />${l?O`<p class="field-error">${l}</p>`:O`<p class="muted">Connecting…</p>`}</div></div>`;let b={info:r,docs:a,busy:p,call:_,data:s,toast:f,server:(a.find(e=>e.doc.server)||{doc:{}}).doc.server||{},mockURL:`${location.protocol}//${location.host}${r.basePath}`,reload:async()=>{await _(`/reload`,{method:`POST`}),await y(),f(`Read the files again`)},upload:async(e,t,n)=>{try{let r=await _t(e,t,n);return await v(),f(`Uploaded ${r.path}`),r}catch(e){return u(e.message),null}},save:async(e,t)=>{let n=a.find(t=>t.index===e);m(!0),u(``);try{return await gt(`/files/`+e,{method:`PUT`,body:{hash:n.hash,doc:t}}),await y(),f(`Saved to ${n.name}. Serving it now.`),!0}catch(e){return u(e.message),e.status===409&&await y(),!1}finally{m(!1)}}},[x=`routes`,S,C]=e,ee=a.map(e=>e.hash).join();return O`<div class=${k(`app`,h&&`drawer-open`)}>
+  </aside>`}pt(),function(t,n){var r,i,a,o;e.__&&e.__(t,n),n.nodeType==9&&(n=n.documentElement),i=(r=t&&32&t.__u)?null:n.__k,n.__k=v(y,{children:[t]}),a=[],o=[],ae(n,n.__k,i||d,d,n.namespaceURI,i?null:n.firstChild?h.call(n.childNodes):null,a,i?i.__e:n.firstChild,r,o),ce(a,n.__k,o),n.__k.props.children=null}(O`<${function(){let e=Ct(),[t,n]=D(pt()||`session`),[r,i]=D(null),[a,o]=D([]),[s,c]=D({dir:``,files:[]}),[l,u]=D(``),[d,f]=D(``),[p,m]=D(!1),[h,g]=D(!1),_=async(e,t)=>{try{return await gt(e,t)}catch(e){return e.status===401&&/sign in/i.test(e.message)?(location.href=`./login`,null):(e.status===401&&n(null),u(e.message),null)}},v=async()=>{let e=await _(`/data`);e&&c(e)},y=async()=>{let e=await _(`/info`);if(!e)return;let t=await Promise.all(e.files.map(e=>_(`/files/`+e.index)));t.some(e=>!e)||(i(e),o(t.map((t,n)=>({...t,...e.files[n],hash:t.hash}))),v())};if(Ee(()=>{t&&y()},[t]),Ee(()=>{if(d){let e=setTimeout(()=>f(``),2600);return()=>clearTimeout(e)}},[d]),Ee(()=>{g(!1),window.scrollTo(0,0)},[e[0],e[1],e[2]]),!t)return O`<${yV} onToken=${()=>n(pt())} />`;if(!r)return O`<div class="center"><div class="lock"><${on} size=${44} />${l?O`<p class="field-error">${l}</p>`:O`<p class="muted">Connecting…</p>`}</div></div>`;let b={info:r,docs:a,busy:p,call:_,data:s,toast:f,server:(a.find(e=>e.doc.server)||{doc:{}}).doc.server||{},mockURL:`${location.protocol}//${location.host}${r.basePath}`,reload:async()=>{await _(`/reload`,{method:`POST`}),await y(),f(`Read the files again`)},upload:async(e,t,n)=>{try{let r=await _t(e,t,n);return await v(),f(`Uploaded ${r.path}`),r}catch(e){return u(e.message),null}},save:async(e,t)=>{let n=a.find(t=>t.index===e);m(!0),u(``);try{return await gt(`/files/`+e,{method:`PUT`,body:{hash:n.hash,doc:t}}),await y(),f(`Saved to ${n.name}. Serving it now.`),!0}catch(e){return u(e.message),e.status===409&&await y(),!1}finally{m(!1)}}},[x=`routes`,S,C]=e,ee=a.map(e=>e.hash).join();return O`<div class=${k(`app`,h&&`drawer-open`)}>
     <header class="topbar only-mobile">
       <button class="icon-btn" aria-label="Open menu" onClick=${()=>g(!0)}><${A} name="menu" size=${22} /></button>
       <a class="brand" href="#/routes"><${on} size=${28} /><span class="brand-name"><span>mockpit</span><small>by MLabs</small></span></a>
       <a class="topbar-live" href=${b.mockURL} target="_blank" rel="noopener" aria-label="Open the mock API"><i class="dot"></i></a>
     </header>
-    <${yV} ctx=${b} view=${x} open=${h} onClose=${()=>g(!1)} />
+    <${bV} ctx=${b} view=${x} open=${h} onClose=${()=>g(!1)} />
     <div class="scrim" onClick=${()=>g(!1)}></div>
     <main class="main">
       ${l&&O`<div class="banner" role="alert"><${A} name="alert" size=${18} /><pre>${l}</pre><button class="icon-btn" aria-label="Dismiss" onClick=${()=>u(``)}><${A} name="x" size=${16} /></button></div>`}
@@ -633,6 +663,7 @@
       ${x===`files`&&O`<${cV} ctx=${b} />`}
       ${x===`server`&&O`<${uV} key=${ee} ctx=${b} />`}
       ${x===`history`&&O`<${fV} ctx=${b} id=${S} />`}
+      ${x===`access`&&O`<${vV} ctx=${b} />`}
     </main>
     ${d&&O`<div class="toast" role="status"><${A} name="check" size=${16} />${d}</div>`}
   </div>`}} />`,document.getElementById(`app`));

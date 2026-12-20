@@ -45,8 +45,12 @@ Contents:
 | `maxBodyBytes` | 32 MiB | Larger request bodies get 413. |
 | `headers` | none | Headers added to every response. |
 | `cors` | on, any origin | `enabled`, `origins` (`["*"]` or a list), `methods`, `headers` (default: what the browser asks for), `exposeHeaders`, `credentials`, `maxAge` (seconds, default 600). Preflights get 204. |
-| `console` | on, `/__console` | `enabled`, `path` (must start with `/__`). |
-| `history` | on | `enabled`, `keep` (entries, default 5000), `maxBodyBytes` (stored per body, default 64 KiB). |
+| `console` | on, `/__console` | `enabled`, `path` (must start with `/__`), `auth` (`token` or `password`; see [Console access](#console-access)), `remote` (token mode: answer other machines too). |
+| `history` | on | `enabled`, `keep` (entries, default 5000), `maxBodyBytes` (stored per body, default 64 KiB), `pruneDays` (delete entries older than this, hourly; `run --auto-prune` overrides it). |
+| `docs` | public, `/__docs` | OpenAPI docs of the mock; see [API docs](#api-docs). |
+| `metrics` | on | Prometheus metrics at `/__metrics`: `enabled`, `token` (scrapers send `Authorization: Bearer <token>`). |
+| `tls` | none | HTTPS: `domains` (Let's Encrypt), `email`, `cacheDir` (default `.mockpit/certs`), or `cert` and `key` files. See [the deploy guide](deploy.md#https). |
+| `fakeSeed` | random | Seed for fake data, so every run starts with the same values. |
 | `errors` | simple | Shape of mockpit's own error bodies; see [Error bodies](#error-bodies). |
 | `proxy` | none | Send unmatched requests to a real API; see [Proxy](#proxy). |
 | `delay`, `jitter`, `auth`, `rateLimit`, `chaos` | none | Defaults for every route and resource; see [Controls](#controls). |
@@ -142,6 +146,24 @@ Set at most one body:
 
 `contentType` overrides the default. For `file`, `download: true` (or a `filename`) adds `Content-Disposition: attachment`; with status 200 the file supports `Range` and conditional requests. A missing file answers 404.
 
+### webhooks
+
+A response can call other services after it is sent, for example to mimic a payment provider's callback:
+
+```yaml
+responses:
+  - status: 202
+    json: { id: "{{ uuid }}", status: pending }
+    webhooks:
+      - url: "{{ .body.callbackUrl }}"         # every field is a template over the request
+        method: POST                           # default POST
+        headers: { X-Signature: test-signature }
+        json: { event: payment.succeeded, orderId: "{{ .body.orderId }}" }
+        delay: 2000                            # ms after the response (default 0)
+```
+
+`json` sends a JSON body, `body` any text. Webhooks run in the background with a 15-second timeout; failures and 4xx/5xx answers are logged, never retried.
+
 `use: <template>` starts from a named template; fields set on the response replace the template's (headers and cookies are merged, a body replaces the template's body). `noTemplate: true` sends strings exactly as written.
 
 ## Templating
@@ -174,7 +196,9 @@ A missing value prints as an empty string. Use `index` for names with dashes, an
 | `email`, `phone`, `company`, `city`, `country`, `street`, `url`, `ip` | `{{ email }}` | `ada.lovelace@example.com` |
 | `word`, `sentence`, `paragraph`, `lorem n` | `{{ lorem 5 }}` | lorem ipsum |
 | `number [min] max`, `float min max [decimals]`, `bool` | `{{ number 1 100 }}` | `42` |
-| `fake "kind"` | `{{ fake "city" }}` | any of the above by name, plus `date`, `datetime` |
+| `fake "kind"` | `{{ fake "city" }}` | any of the above by name, plus the kinds below |
+
+`fake` kinds beyond the functions above: `middleName`, `prefix`, `suffix`, `gender`, `age`, `jobTitle`, `hobby`, `bio`, `avatar`, `password`, `ssn`, `address`, `streetName`, `state`, `stateAbbr`, `zip`, `countryCode`, `latitude`, `longitude`, `timezone`, `domain`, `ipv6`, `mac`, `userAgent`, `slug`, `httpMethod`, `httpStatus`, `imageUrl`, `emoji`, `companySuffix`, `catchPhrase`, `buzzword`, `product`, `productCategory`, `price`, `currency`, `currencyName`, `creditCard`, `creditCardType`, `cvv`, `cardExpiry`, `iban`, `bitcoin`, `sku`, `title`, `quote`, `question`, `color`, `hexColor`, `language`, `animal`, `hex`, `ulid`, `float`, `date`, `datetime`, `pastDate`, `futureDate`, `time`, `timestamp`, `month`, `weekday`, `year`. Card numbers pass the Luhn check but are test data. Set `server.fakeSeed` for repeatable values.
 | `now [layout]` | `{{ now "iso" }}` | the time now |
 | `date [offset] [layout]` | `{{ date "-7d" "2006-01-02" }}` | a date relative to now (`-7d`, `+2h`, `30m`) |
 | `pastDate [layout]`, `timestamp` | `{{ timestamp }}` | a date in the last year; Unix seconds |
@@ -262,7 +286,9 @@ validate:
   headers:
     type: object
     required: [x-tenant]            # header names in lowercase
-  status: 422                       # for schema failures (default 422)
+  rules:                            # Laravel-style rules, see below
+    email: required|email
+  status: 422                       # for schema and rule failures (default 422)
 ```
 
 Schemas are JSON Schema 2020-12, with `format` checked (`email`, `date-time`, `uuid`, …). Query values are converted to the `integer`, `number`, `boolean` or `array` type their property declares before checking; form fields likewise for the body. Results:
@@ -271,6 +297,49 @@ Schemas are JSON Schema 2020-12, with `format` checked (`email`, `date-time`, `u
 - No body when a body schema is set: 400 `body_required`.
 - An XML, text or binary body when a body schema is set: 415.
 - Schema failures: `status` (422) `validation_failed`, with one detail per problem: `{location: body|query|headers, field: "/items/0/qty", message}`.
+
+#### Rules
+
+`rules` checks fields with [Laravel's validation rules](https://laravel.com/docs/validation#available-validation-rules), for people who'd rather not write JSON Schema. They run on the query string and the body merged (the body wins), like Laravel's `$request->validate()`. Each field takes a pipe string, a list (use one when a regex holds a `|`), or an object where each key is a rule:
+
+```yaml
+validate:
+  rules:
+    name:
+      type: string                  # the type is a rule too
+      required: true
+      min: 12
+      max: 60
+    email: required|email|max:120
+    age: integer|between:18,99      # "17" in a query string counts as a number
+    role: { in: [admin, editor] }
+    items: required|array|min:1
+    items.*.sku: required|distinct  # dot paths; * is every item
+    items.*.qty: required|integer|gte:1
+    code: ["regex:/^[A-Z]{3}|[0-9]{4}$/"]
+    password: required|min:8|confirmed   # needs password_confirmation
+  messages:
+    email.required: We need your email   # field.rule, or just rule
+    min: ":attribute is too short (:min)"
+```
+
+Rules other than the `required…`, `present`, `filled`, `accepted…`, `declined…`, `prohibited…` and `missing…` families are skipped for fields that are missing or empty, as in Laravel; `nullable` also skips them for `null`, `sometimes` skips every rule when the field is missing, and `bail` stops at a field's first failure. `size`, `min`, `max`, `between`, `gt`… compare characters for strings, items for lists, and the value for numbers (or for strings when the field has `integer`, `numeric` or `decimal`).
+
+| Kind | Rules |
+| :-- | :-- |
+| Presence | `required`, `required_if:field,value…`, `required_unless`, `required_with:a,b`, `required_with_all`, `required_without`, `required_without_all`, `required_if_accepted`, `present`, `filled`, `missing`, `missing_if`, `prohibited`, `prohibited_if`, `prohibited_unless`, `accepted`, `accepted_if`, `declined`, `declined_if`, `nullable`, `sometimes`, `bail` |
+| Types | `string`, `integer` (`integer:strict`), `numeric` (`numeric:strict`), `boolean` (`boolean:strict`), `array` (`array:key1,key2` limits the keys), `list`, `json` |
+| Sizes | `size`, `min`, `max`, `between`, `gt`, `gte`, `lt`, `lte` (a number or another field), `digits`, `digits_between`, `min_digits`, `max_digits`, `decimal:min,max`, `multiple_of` |
+| Strings | `email`, `url` (`url:https`), `uuid`, `ulid`, `ip`, `ipv4`, `ipv6`, `mac_address`, `hex_color`, `timezone`, `alpha`, `alpha_num`, `alpha_dash`, `ascii`, `lowercase`, `uppercase`, `starts_with`, `ends_with`, `doesnt_start_with`, `doesnt_end_with`, `regex:/…/i`, `not_regex` |
+| Lists and fields | `in`, `not_in`, `in_array:other.*`, `distinct` (`distinct:ignore_case`), `same`, `different`, `confirmed` |
+| Dates | `date`, `date_format:Y-m-d` (PHP or Go layout), `before`, `before_or_equal`, `after`, `after_or_equal`, `date_equals` (a date, `today`, `tomorrow`, `yesterday`, `now`, or another field) |
+
+Rules that need a real database (`exists`, `unique`) and file rules aren't supported. Failures use Laravel's English messages and the usual error body, with `location` `query` or `body`:
+
+```json
+{"error": "validation_failed", "message": "The request is invalid",
+ "details": [{"location": "body", "field": "name", "message": "The name field must be at least 12 characters."}]}
+```
 
 ### rateLimit
 
@@ -343,4 +412,40 @@ server:
 
 Requests that match no route or resource are forwarded with their method, path (base path included), query, headers and body. mockpit's CORS headers replace the target's. An unreachable target answers 502 `bad_gateway`.
 
-To turn a real API's answers into routes, use [`mockpit record`](commands.md#mockpit-record---target-url).
+To turn a real API's answers into routes, use [`mockpit record`](commands.md#mockpit-record---target-url), or `mockpit run --record`: unmatched requests still go to the target, and each answer is saved as a route in `recorded.yaml` (or the file you name), which mockpit loads with your config. The next identical request is answered by the mock, so the real API can go away.
+
+## Console access
+
+By default the console answers only this machine, with the per-run link `mockpit run` prints (`server.console.auth: token`). To let a team use a deployed mockpit, switch to accounts: on the console's **Access** page, or in the config:
+
+```yaml
+server:
+  console:
+    auth: password
+```
+
+Then the console answers any machine and asks for a username and password. While there is no account, `mockpit run` prints a setup link (it carries the run's token, so only whoever sees the terminal can create the first account); later accounts are added on the Access page or with [`mockpit users`](commands.md#mockpit-users). Passwords are stored as bcrypt hashes; sessions last 7 days, in an HttpOnly cookie. Ten failed sign-ins from one address lock it out for 15 minutes. Locked out? Set `auth` back to `token`.
+
+## API docs
+
+mockpit serves OpenAPI 3 documentation of the mock at `/__docs` (the page) and `/__docs/openapi.json`: every route and resource, path and query parameters, request bodies from `validate` schemas and rules, responses with their examples, and auth.
+
+```yaml
+server:
+  docs:
+    access: password        # public (default), team, password, off
+    path: /__docs
+    title: Shop API
+    description: Mock of the shop backend
+```
+
+- `public`: anyone who can reach the server.
+- `team`: console users (signed in, or with the console token in token mode).
+- `password`: one shared password, set on the console's Access page (or with `MOCKPIT_DOCS_PASSWORD` at start). It is stored as plain text so you can see and share it. Readers get a cookie bound to the current password: change it and everyone is signed out on their next request; the page checks every 30 seconds.
+- `off`: not served.
+
+## Health and metrics
+
+`GET /__health` answers `200 {"status": "ok", "version", "uptimeSeconds", "endpoints", "database", "readOnly"}`, or 503 when the database fails: point load balancers and uptime checks at it.
+
+`GET /__metrics` is in Prometheus text format: `mockpit_requests_total{kind,route,status}`, `mockpit_request_duration_seconds` (histogram), `mockpit_endpoints`, `mockpit_uptime_seconds`, `mockpit_history_pruned_total`. Turn it off with `metrics.enabled: false` or protect it with `metrics.token`.

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/brianvoe/gofakeit/v7"
 )
 
 var (
@@ -30,6 +32,7 @@ var (
 func Seed(n uint64) {
 	mu.Lock()
 	rng = mrand.New(mrand.NewPCG(n, n))
+	gf = gofakeit.New(n)
 	mu.Unlock()
 }
 

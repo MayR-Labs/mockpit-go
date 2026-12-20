@@ -19,8 +19,10 @@ import (
 	"time"
 
 	"github.com/MayR-Labs/mockpit-go/internal/config"
+	"github.com/MayR-Labs/mockpit-go/internal/fake"
 	"github.com/MayR-Labs/mockpit-go/internal/history"
 	"github.com/MayR-Labs/mockpit-go/internal/mock"
+	"github.com/MayR-Labs/mockpit-go/internal/record"
 	"github.com/MayR-Labs/mockpit-go/internal/utils"
 )
 
@@ -30,6 +32,11 @@ type Options struct {
 	Log       io.Writer
 	Quiet     bool // don't log requests
 	NoHistory bool
+	DB        string // database path or URL (default .mockpit/db.sqlite)
+	ReadOnly  bool   // the console can't change the config or data files
+	PruneDays int    // delete history older than this (overrides the config)
+	Record    string // save proxied answers as routes in this file
+	Version   string
 }
 
 // Server is the live mockpit server
@@ -39,43 +46,142 @@ type Server struct {
 	set     atomic.Pointer[config.Set]
 	reload  sync.Mutex
 	snap    map[string]string
-	History *history.Store
+	History history.Store // nil when no database is open
 	hist    chan *history.Entry
 	done    chan struct{}
+	stop    chan struct{}
+	rec     *record.Recorder
+	metrics *metrics
+	started time.Time
 
-	// Console serves the console path; set by the caller before serving
+	// Console serves the console path, Docs the docs path; set by the
+	// caller before serving
 	Console http.Handler
+	Docs    http.Handler
 }
 
-// New loads the config, builds the first engine and opens the history store
+// New loads the config, builds the first engine and opens the database
 func New(opts Options) (*Server, error) {
 	if opts.Log == nil {
 		opts.Log = io.Discard
 	}
-	s := &Server{opts: opts}
+	s := &Server{opts: opts, metrics: newMetrics(), started: time.Now(), stop: make(chan struct{})}
+	if opts.Record != "" {
+		if err := s.prepareRecord(); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.Reload(); err != nil {
 		return nil, err
 	}
 	set := s.Set()
-	if !opts.NoHistory && set.Server.HistoryEnabled() {
-		dir := set.StateDir()
-		if err := EnsureStateDir(dir); err != nil {
-			return nil, err
+	srv := set.Server
+	recordHistory := !opts.NoHistory && srv.HistoryEnabled()
+	if recordHistory || srv.PasswordAuth() || srv.DocsAccess() == "password" || opts.DB != "" {
+		dsn := opts.DB
+		if dsn == "" {
+			if err := EnsureStateDir(set.StateDir()); err != nil {
+				return nil, err
+			}
+			dsn = set.HistoryPath()
 		}
 		keep := 0
-		if set.Server.History != nil {
-			keep = set.Server.History.Keep
+		if srv.History != nil {
+			keep = srv.History.Keep
 		}
-		st, err := history.Open(set.HistoryPath(), keep)
+		st, err := history.Open(dsn, keep)
 		if err != nil {
 			return nil, err
 		}
 		s.History = st
+	}
+	if recordHistory && s.History != nil {
 		s.hist = make(chan *history.Entry, 1024)
 		s.done = make(chan struct{})
 		go s.writeHistory()
 	}
+	if days := s.PruneDays(); days > 0 && s.History != nil {
+		go s.pruneLoop(days)
+	}
 	return s, nil
+}
+
+// ReadOnly reports whether config changes from the console are refused
+func (s *Server) ReadOnly() bool { return s.opts.ReadOnly }
+
+// Version is the mockpit version
+func (s *Server) Version() string { return s.opts.Version }
+
+// PruneDays is how many days of history are kept (0: no age limit)
+func (s *Server) PruneDays() int {
+	if s.opts.PruneDays > 0 {
+		return s.opts.PruneDays
+	}
+	if h := s.Set().Server.History; h != nil {
+		return h.PruneDays
+	}
+	return 0
+}
+
+// pruneLoop deletes old history now and then hourly
+func (s *Server) pruneLoop(days int) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		n, err := s.History.Prune(time.Now().AddDate(0, 0, -days))
+		if err != nil {
+			fmt.Fprintf(s.opts.Log, "%s\n", utils.Colorize(utils.ColorRed, "prune: "+err.Error()))
+		} else if n > 0 {
+			s.metrics.pruned.Add(n)
+			if !s.opts.Quiet {
+				s.Logf("Pruned %d history entries older than %d day(s)", n, days)
+			}
+		}
+		select {
+		case <-s.stop:
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// prepareRecord makes sure the record file exists and is served, so what
+// is recorded answers the next identical request
+func (s *Server) prepareRecord() error {
+	out := s.opts.Record
+	if !utils.FileExists(out) {
+		data, err := config.Encode(&config.File{Schema: config.SchemaURL, Version: 1}, config.FormatOf(out))
+		if err != nil {
+			return err
+		}
+		if err := utils.WriteFileAtomic(out, data, 0o644); err != nil {
+			return err
+		}
+	}
+	paths := s.opts.Paths
+	if len(paths) == 0 {
+		for _, n := range config.DefaultNames {
+			if utils.FileExists(n) {
+				paths = []string{n}
+				break
+			}
+		}
+	}
+	for _, p := range paths {
+		if a, b := absPath(p), absPath(out); a == b {
+			return nil
+		}
+	}
+	s.opts.Paths = append(paths, out)
+	return nil
+}
+
+func absPath(p string) string {
+	a, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	return a
 }
 
 // StateGitignore is .mockpit/.gitignore: the history database stays local,
@@ -108,13 +214,16 @@ func EnsureStateDir(dir string) error {
 	return utils.WriteFileAtomic(gi, []byte(StateGitignore), 0o644)
 }
 
-// Close flushes and closes the history store
+// Close flushes and closes the database
 func (s *Server) Close() error {
+	close(s.stop)
 	if s.History == nil {
 		return nil
 	}
-	close(s.hist)
-	<-s.done
+	if s.hist != nil {
+		close(s.hist)
+		<-s.done
+	}
 	return s.History.Close()
 }
 
@@ -144,6 +253,23 @@ func (s *Server) Reload() error {
 		return err
 	}
 	e.CarryState(s.engine.Load())
+	if set.Server.FakeSeed != nil {
+		fake.Seed(*set.Server.FakeSeed)
+	}
+	if s.opts.Record != "" {
+		if set.Server.Proxy == nil {
+			return errors.New("--record needs server.proxy.target: the API to record")
+		}
+		if s.rec == nil || s.rec.Target() != set.Server.Proxy.Target {
+			rec, err := record.New(set.Server.Proxy.Target, s.opts.Record)
+			if err != nil {
+				return err
+			}
+			rec.Logf = func(format string, a ...any) { s.Logf("record: "+format, a...) }
+			s.rec = rec
+		}
+		e.SetProxy(s.rec.Handler())
+	}
 	s.set.Store(set)
 	s.engine.Store(e)
 	s.snap = s.snapshot(set, e)
@@ -253,12 +379,24 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	r, meta := mock.WithMeta(r)
 	set := s.Set()
-	if cp := set.Server.ConsolePath(); s.Console != nil && set.Server.ConsoleEnabled() && (r.URL.Path == cp || strings.HasPrefix(r.URL.Path, cp+"/")) {
-		if !isLoopback(r.RemoteAddr) {
-			http.Error(w, "the mockpit console only answers this machine", http.StatusForbidden)
+	srv := set.Server
+	if cp := srv.ConsolePath(); s.Console != nil && srv.ConsoleEnabled() && under(r.URL.Path, cp) {
+		if !isLoopback(r.RemoteAddr) && !srv.PasswordAuth() && (srv.Console == nil || !srv.Console.Remote) {
+			http.Error(w, "the mockpit console only answers this machine (set server.console.auth: password for team access)", http.StatusForbidden)
 			return
 		}
 		s.Console.ServeHTTP(w, r)
+		return
+	}
+	switch {
+	case r.URL.Path == "/__health":
+		s.health(w)
+		return
+	case r.URL.Path == "/__metrics" && srv.MetricsEnabled():
+		s.serveMetrics(w, r)
+		return
+	case s.Docs != nil && srv.DocsAccess() != "off" && under(r.URL.Path, srv.DocsPath()):
+		s.Docs.ServeHTTP(w, r)
 		return
 	}
 	maxBody := 64 << 10
@@ -273,6 +411,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() {
 		d := time.Since(start)
+		s.metrics.observe(meta.Kind, meta.Route, rec.status, d)
 		if !s.opts.Quiet {
 			s.logLine(r, rec, meta, d)
 		}
@@ -320,6 +459,8 @@ func (s *Server) logLine(r *http.Request, rec *recorder, meta *mock.Meta, d time
 		utils.Colorize(color, fmt.Sprint(rec.status)),
 		utils.Colorize(utils.ColorGray, fmt.Sprintf("%s %.1fms", what, float64(d.Microseconds())/1000)))
 }
+
+func under(p, prefix string) bool { return p == prefix || strings.HasPrefix(p, prefix+"/") }
 
 func hostOf(addr string) string {
 	if h, _, err := net.SplitHostPort(addr); err == nil {

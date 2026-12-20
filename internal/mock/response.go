@@ -36,6 +36,7 @@ type response struct {
 	filename    text
 	redirect    text
 	delay       *int
+	hooks       []*webhook
 }
 
 type cookie struct {
@@ -80,6 +81,9 @@ func mergeResponse(base, over *config.Response) *config.Response {
 	set(&out.File, over.File)
 	set(&out.Filename, over.Filename)
 	set(&out.Redirect, over.Redirect)
+	if over.Webhooks != nil {
+		out.Webhooks = over.Webhooks
+	}
 	if over.JSON != nil {
 		out.JSON = over.JSON
 	}
@@ -127,6 +131,13 @@ func (e *Engine) compileResponse(cr *config.Response) (*response, error) {
 	var err error
 	if resp.when, err = compileMatch(c.When); err != nil {
 		return nil, fmt.Errorf("when: %w", err)
+	}
+	for i, h := range c.Webhooks {
+		wh, err := e.compileWebhook(h, plain)
+		if err != nil {
+			return nil, fmt.Errorf("webhooks[%d]: %w", i, err)
+		}
+		resp.hooks = append(resp.hooks, wh)
 	}
 	resp.headers = map[string]text{}
 	for k, v := range c.Headers {
@@ -193,6 +204,9 @@ var defaultTypes = map[string]string{
 
 func (e *Engine) writeResponse(w http.ResponseWriter, r *http.Request, req *Request, resp *response) {
 	data := req.data()
+	if len(resp.hooks) > 0 {
+		defer e.fireWebhooks(resp.hooks, data)
+	}
 	h := w.Header()
 	for k, v := range resp.headers {
 		s, err := v.render(data)

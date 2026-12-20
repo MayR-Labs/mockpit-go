@@ -64,6 +64,10 @@ jobs:
           # Build for Windows AMD64
           GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -X github.com/MayR-Labs/mockpit-go/cmd.Version=${{ steps.get_version.outputs.VERSION }}" -o dist/mockpit-windows-amd64.exe .
           
+          # Builds with MongoDB support (about 4 MB larger), for servers
+          GOOS=linux GOARCH=amd64 go build -tags mongo -ldflags="-s -w -X github.com/MayR-Labs/mockpit-go/cmd.Version=${{ steps.get_version.outputs.VERSION }}" -o dist/mockpit-full-linux-amd64 .
+          GOOS=linux GOARCH=arm64 go build -tags mongo -ldflags="-s -w -X github.com/MayR-Labs/mockpit-go/cmd.Version=${{ steps.get_version.outputs.VERSION }}" -o dist/mockpit-full-linux-arm64 .
+
           # Make binaries executable
           chmod +x dist/mockpit-*
           

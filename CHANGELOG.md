@@ -6,6 +6,38 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-20
+
+### Added
+
+- **Laravel-style validation rules.** `validate.rules` checks fields with
+  rules such as `required|string|min:12|max:60`, `items.*.qty: integer|gte:1`
+  or `{type: string, min: 12}`: about 90 of Laravel's rules, its messages,
+  custom `messages`, and the query and body merged.
+- **Deploying to servers.** Team accounts for the console
+  (`server.console.auth: password`, with a setup link, an Access page and
+  `mockpit users`), `run --read-only`, `run --auto-prune <days>` (and
+  `history.pruneDays`), and `--db` for MySQL, PostgreSQL or MongoDB (in the
+  new `mockpit-full` builds) besides SQLite.
+- **API docs at `/__docs`**: OpenAPI 3 generated from the routes, resources,
+  rules and schemas, with `openapi.json`. Access is public, team, a shared
+  password (changing it signs every reader out) or off.
+- **`mockpit compile`** builds one executable holding mockpit and the mock,
+  for any platform.
+- **Automatic HTTPS** with Let's Encrypt (`--tls-domain`, `server.tls`), or
+  your own certificate.
+- `/__health` and Prometheus `/__metrics`.
+- **Record while serving**: `run --record` saves what the proxy target
+  answers as routes and serves them from then on.
+- **Webhooks**: a response can call other services after it is sent, with
+  templated URL, headers and body, and a delay.
+- `mockpit import postman` and `mockpit import har`.
+- About 60 more fake data kinds (addresses, commerce, cards, IBANs, internet,
+  dates…) and `server.fakeSeed` for repeatable values.
+- [docs/deploy.md](docs/deploy.md): VPS, systemd, Docker, HTTPS, databases.
+
+## [0.3.0] - 2026-12-20
+
 ### Added
 
 - **A rebuilt console.** Every route, resource and server setting has its own
@@ -78,6 +110,8 @@ All notable changes to this project are documented here. The format follows
   min-json), **`import openapi`**, **`record --target`** and **`doctor`**.
 - JSON Schema for the config at `schema/mockpit.schema.json`.
 
-[Unreleased]: https://github.com/MayR-Labs/mockpit-go/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/MayR-Labs/mockpit-go/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/MayR-Labs/mockpit-go/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/MayR-Labs/mockpit-go/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/MayR-Labs/mockpit-go/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/MayR-Labs/mockpit-go/releases/tag/v0.1.0

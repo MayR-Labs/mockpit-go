@@ -5,6 +5,7 @@ import { api, upload, takeToken, setToken } from './api.js'
 import { html, cx, useHash, Icon, Mark } from './lib.js'
 import { RoutesView, RouteEditor } from './routes.js'
 import { TemplatesView, ResourcesView, ResourceEditor, FilesView, ServerView, HistoryView } from './views.js'
+import { AccessView } from './access.js'
 import './style.css'
 
 function TokenScreen({ onToken }) {
@@ -31,6 +32,7 @@ function Sidebar({ ctx, view, open, onClose }) {
     ['files', 'Data files', 'files', ctx.data.files.length],
     ['history', 'History', 'history'],
     ['server', 'Server', 'server'],
+    ['access', 'Access', 'shield'],
   ]
   const [copied, setCopied] = useState(false)
   const copy = () => { navigator.clipboard?.writeText(ctx.mockURL); setCopied(true); setTimeout(() => setCopied(false), 1500) }
@@ -50,7 +52,8 @@ function Sidebar({ ctx, view, open, onClose }) {
           <button class="ghost small" onClick=${ctx.reload} title="Read the files again"><${Icon} name="refresh" size=${14} />Reload</button>
         </div>
       </div>
-      <p class="side-meta">${ctx.docs.map((d) => d.name).join(', ')} · ${ctx.info.endpoints.length} endpoints</p>
+      <p class="side-meta">${ctx.docs.map((d) => d.name).join(', ')} · ${ctx.info.endpoints.length} endpoints${ctx.info.readOnly ? ' · read-only' : ''}</p>
+      ${ctx.info.user && html`<form method="post" action="./logout" class="side-meta">Signed in as <b>${ctx.info.user}</b> · <button class="ghost small" type="submit">Sign out</button></form>`}
       <a class="made-by" href="https://opensource.mlabs.ng" target="_blank" rel="noopener"><span>mockpit v${ctx.info.version.replace(/^v/, '')}</span><span>Made by <b>MLabs</b></span></a>
     </div>
   </aside>`
@@ -58,7 +61,8 @@ function Sidebar({ ctx, view, open, onClose }) {
 
 function App() {
   const route = useHash()
-  const [token, setTok] = useState(takeToken())
+  // with team accounts a session cookie stands in for the token
+  const [token, setTok] = useState(takeToken() || 'session')
   const [info, setInfo] = useState(null)
   const [docs, setDocs] = useState([])
   const [data, setData] = useState({ dir: '', files: [] })
@@ -71,6 +75,7 @@ function App() {
     try {
       return await api(path, opts)
     } catch (e) {
+      if (e.status === 401 && /sign in/i.test(e.message)) { location.href = './login'; return null }
       if (e.status === 401) setTok(null)
       setError(e.message)
       return null
@@ -144,6 +149,7 @@ function App() {
       ${view === 'files' && html`<${FilesView} ctx=${ctx} />`}
       ${view === 'server' && html`<${ServerView} key=${key} ctx=${ctx} />`}
       ${view === 'history' && html`<${HistoryView} ctx=${ctx} id=${a} />`}
+      ${view === 'access' && html`<${AccessView} ctx=${ctx} />`}
     </main>
     ${toast && html`<div class="toast" role="status"><${Icon} name="check" size=${16} />${toast}</div>`}
   </div>`

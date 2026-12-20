@@ -43,6 +43,16 @@ Anything without a mockpit equivalent is reported as a warning.
 | `-o`, `--output` | `mockpit.yaml` | file to write (`.json` for JSON, `-` for stdout as YAML) |
 | `--force` | off | replace the output file if it exists |
 
+### `mockpit import postman <collection.json>`
+
+Creates a config from a Postman collection (v2.0 or v2.1; export it from Postman as *Collection v2.1*). One route per request, named after it; folders are flattened. Saved example responses become the route's responses: a 2xx example answers by default, the others when the request sends `Prefer: code=<status>`. `{{variable}}` and `:variable` path segments become `:variable` parameters and the host (often `{{baseUrl}}`) is dropped. Requests without a saved example answer `{}`, with a note.
+
+### `mockpit import har <file.har>`
+
+Creates a config from a HAR capture (browser DevTools → Network → *Save all as HAR*, or Charles, Proxyman, mitmproxy). Each method, path and query becomes a route with the response that was received (the last one wins), the same way `mockpit record` saves them. `--base https://api.example.com/v1` keeps only requests under that URL (default: the host of the first request) and strips it from the paths.
+
+All `import` commands take `-o <file>` (default `mockpit.yaml`; `.json` for JSON, `-` for stdout) and `--force`.
+
 ### `mockpit record --target <url>`
 
 Starts a proxy that stands in for the target: with `--target https://api.example.com/v1`, a request to `http://localhost:4011/users?page=1` is forwarded to `https://api.example.com/v1/users?page=1`, answered as usual, and saved as a route `GET /users` that matches `page=1`. Calling the same method, path and query again updates that route instead of adding another.
@@ -83,10 +93,19 @@ Serves the mock API and the console, and logs each request:
 | `--no-watch` | off | don't reload on changes |
 | `--no-history` | off | don't store history |
 | `--token` | random | console API token; also `MOCKPIT_TOKEN` |
+| `--read-only` | off | serve the mock, but refuse console changes to the config and data files (accounts, the docs password and history still work). For production. |
+| `--auto-prune <days>` | `server.history.pruneDays` | delete history older than this many days, at start and hourly |
+| `--db <path or URL>` | `.mockpit/db.sqlite` | the database for history, console accounts and settings: a SQLite path, `mysql://user:pass@host:3306/db`, `postgres://user:pass@host/db?sslmode=disable` or `mongodb://host/db` (MongoDB needs a `mockpit-full` build). Also `MOCKPIT_DATABASE_URL`. Tables are created on first use. |
+| `--record [file]` | off (`recorded.yaml`) | send unmatched requests to `server.proxy.target` and save each answer as a route in the file, which is served at once |
+| `--tls-domain <domain>` | none | serve HTTPS with Let's Encrypt certificates (repeatable); see [deploy.md](deploy.md#https) |
+| `--tls-email` | none | email for Let's Encrypt notices |
+| `--tls-cert`, `--tls-key` | none | serve HTTPS with your own certificate |
+
+Besides the console, `run` serves `/__health`, `/__metrics` and `/__docs`; see [config.md](config.md#health-and-metrics).
 
 #### Console API
 
-The console's JSON API lives under `<console path>/api` and needs the token in an `X-Mockpit-Token` header. It answers only on a loopback address, with a loopback `Host` header and no foreign `Origin`. Scripts can use it with a fixed token:
+The console's JSON API lives under `<console path>/api` and needs the token in an `X-Mockpit-Token` header (with `server.console.auth: password`, the session cookie from signing in instead). In token mode it answers only on a loopback address, with a loopback `Host` header; it never accepts a foreign `Origin`. Scripts can use it with a fixed token:
 
 ```bash
 mockpit run --token dev &
@@ -105,6 +124,12 @@ curl -X POST -H 'X-Mockpit-Token: dev' 'localhost:4010/__console/api/resources/r
 | `GET /history` | newest first; filters `method`, `status` (`404` or `4xx`), `path` (contains), `route`, `kind`, `before` (an id, for paging), `limit` (up to 500) |
 | `GET /history/{id}` | one entry with headers and bodies (non-UTF-8 bodies as base64) |
 | `DELETE /history` | clear the history |
+| `GET /access` | sign-in mode, current user, accounts, docs access and docs password |
+| `PUT /access/mode` | `{mode: "token" \| "password"}`: switch how the console signs in (refused with `--read-only`) |
+| `PUT /access/docs` | `{access?, docsPassword?}`: who can read `/__docs`, and the shared docs password |
+| `POST /users` | `{username, password}`: add an account |
+| `PUT /users/{name}/password` | `{password}`: set a password (signs that user out) |
+| `DELETE /users/{name}` | remove an account |
 
 ## Checking
 
@@ -131,11 +156,43 @@ Merges the files and everything they include into one config and prints it.
 | `-f`, `--format` | `json` | `json` (indented), `yaml` or `min-json` (one line) |
 | `-o`, `--output` | stdout | write to a file |
 
+## Deploying
+
+### `mockpit compile [file...]`
+
+Builds one executable that holds mockpit, the config files, their includes and the data folder. Copy it to a server and run it: no mockpit install, no config files.
+
+```bash
+mockpit compile --port 8080 --host 0.0.0.0 --auto-prune 14 -o shop-mock
+./shop-mock                       # serves the mock (read-only)
+./shop-mock --db "$DATABASE_URL"  # flags still work and win over the baked ones
+```
+
+| Flag | |
+| :-- | :-- |
+| `-o`, `--output` | file to write (default: named after the config file or folder) |
+| `--target os/arch` | build for `linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64` or `windows/amd64`: downloads that platform's mockpit release of the same version, or use `--base` |
+| `--base <binary>` | the mockpit binary to start from |
+| `--writable` | let the console edit the bundled config (default: read-only; edits are lost when the binary is replaced) |
+| `--port`, `--host`, `--auto-prune`, `--no-history`, `--quiet` | baked into the `run` flags |
+
+The database goes to `.mockpit/db.sqlite` in the working directory (or `$MOCKPIT_DATA_DIR`, `--db`, `$MOCKPIT_DATABASE_URL`). Other commands still work, e.g. `./shop-mock users add ada`. macOS binaries are re-signed with `codesign`, so build them on a Mac (or run `codesign -f -s - <file>` on one). The bundle is not encrypted: keep secrets in environment variables.
+
+### `mockpit users`
+
+Manages console accounts for `server.console.auth: password`: `users list`, `users add <name>`, `users passwd <name>` (also signs the user out everywhere) and `users delete <name>`. Passwords come from a prompt, or `MOCKPIT_PASSWORD` in scripts. `--db` (or `MOCKPIT_DATABASE_URL`) picks the database, `-c` the config files whose `.mockpit/` holds it.
+
+See [deploy.md](deploy.md) for running mockpit on a server.
+
 ## Environment variables
 
 | Variable | |
 | :-- | :-- |
 | `MOCKPIT_TOKEN` | console API token for `run` (`--token` wins) |
+| `MOCKPIT_DATABASE_URL` | database for `run` and `users` (`--db` wins) |
+| `MOCKPIT_DOCS_PASSWORD` | sets the `/__docs` password when `run` starts |
+| `MOCKPIT_PASSWORD` | password for `users add` and `users passwd` without a prompt |
+| `MOCKPIT_DATA_DIR` | where a compiled mock keeps its database (default `.mockpit`) |
 | `CI` | `true` turns prompts off |
 | `NO_COLOR` | plain output |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | used by the proxy to reach the target |

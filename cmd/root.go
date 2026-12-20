@@ -41,6 +41,10 @@ whenever it changes. Request history lives in .mockpit/ (gitignored).`,
 
 // Execute runs the root command
 func Execute() {
+	if err := loadEmbedded(); err != nil {
+		printError(err)
+		os.Exit(1)
+	}
 	if err := rootCmd.Execute(); err != nil {
 		printError(err)
 		os.Exit(1)

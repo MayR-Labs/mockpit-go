@@ -57,6 +57,7 @@ routes:
 - [The Console](#-the-console)
 - [Commands](#-commands)
 - [Security](#-security)
+- [Deploying](#-deploying)
 - [Development](#-development)
 
 ---
@@ -186,9 +187,11 @@ Saving checks the edit against the schema and compiles the whole config first; n
 | `mockpit validate [file...]` | Check the files against the schema and compile every route |
 | `mockpit routes [file...]` | Table of endpoints in matching order (`--json`) |
 | `mockpit export [file...]` | Merge the files into one (`--format json\|yaml\|min-json`) |
-| `mockpit import openapi <spec>` | Create a config from OpenAPI 3 or Swagger 2 |
+| `mockpit import openapi\|postman\|har <file>` | Create a config from OpenAPI 3 / Swagger 2, a Postman collection or a HAR capture |
 | `mockpit record --target <url>` | Proxy a real API and save its answers as routes |
 | `mockpit doctor [file...]` | Check the config, data folder, shadowed routes, port, history and proxy |
+| `mockpit compile [file...]` | Build one executable that serves this mock, for servers |
+| `mockpit users add\|passwd\|list\|delete` | Manage console accounts |
 
 Full reference: [docs/commands.md](docs/commands.md).
 
@@ -196,10 +199,25 @@ Full reference: [docs/commands.md](docs/commands.md).
 
 ## 🔐 Security
 
-- mockpit listens on `127.0.0.1` by default. With `server.host: 0.0.0.0` the mock API is reachable from your network, but the console still only answers requests from this machine.
+- mockpit listens on `127.0.0.1` by default. With `server.host: 0.0.0.0` the mock API is reachable from your network, but the console still only answers requests from this machine, unless you switch it to team accounts (`server.console.auth: password`).
+- With team accounts, passwords are bcrypt hashes, sessions are HttpOnly cookies, and repeated failed sign-ins are locked out for 15 minutes. The first account can only be created with the setup link printed in the terminal.
 - The console's API needs the token printed by `mockpit run` (random each run; fix it with `--token` or `MOCKPIT_TOKEN`). The link carries it after `#`, so it never reaches server logs. The API also refuses requests whose `Host` isn't a loopback name (DNS rebinding) or whose `Origin` is another site.
 - File responses can't leave the data folder: paths are opened with `os.Root`, so `../` and symlinks out of it fail.
 - Recorded routes and history hold whatever the real API or your clients sent. History stays in `.mockpit/db.sqlite`, which `.mockpit/.gitignore` keeps out of git; review recorded files before committing them.
+
+---
+
+## 🚢 Deploying
+
+mockpit is one binary, so it runs best on a **VPS or in a container** (Docker, Kubernetes, Fly.io…); shared hosting that only runs PHP or Node apps usually can't host it. For a shared or production mock:
+
+```bash
+mockpit run --read-only --auto-prune 14 --db "$DATABASE_URL" --tls-domain mock.example.com
+mockpit compile --target linux/amd64 -o shop-mock   # or ship one self-contained file
+```
+
+- Team accounts for the console, `--read-only` to lock the config, MySQL, PostgreSQL or MongoDB instead of SQLite, automatic HTTPS, `/__health` and Prometheus `/__metrics`, and OpenAPI docs at `/__docs` (public, team-only or behind a shared password).
+- Full guide with systemd and Docker examples: [docs/deploy.md](docs/deploy.md).
 
 ---
 

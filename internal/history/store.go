@@ -1,21 +1,17 @@
-// Package history stores requests and responses in SQLite (pure Go, no cgo)
-// under .mockpit/db.sqlite. It is a log, not configuration: the config file
-// stays the single source of truth.
+// Package history is mockpit's database: the request/response log, console
+// users and sessions, and a few settings. It is SQLite (pure Go, no cgo)
+// under .mockpit/db.sqlite by default, or MySQL, PostgreSQL or MongoDB.
+// The config file stays the single source of truth for the mock itself.
 package history
 
 import (
-	"database/sql"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
-
-	_ "modernc.org/sqlite" // registers the "sqlite" driver
 )
 
 // Entry is one request and its response
@@ -56,163 +52,97 @@ type Filter struct {
 	Limit    int
 }
 
-// Store is the history database
-type Store struct {
-	db      *sql.DB
-	keep    int
-	mu      sync.Mutex
-	inserts int
+// Store is the database
+type Store interface {
+	Add(e *Entry) error
+	// List returns entries newest first, without bodies or headers
+	List(f Filter) ([]Entry, error)
+	// Get returns one entry with headers and bodies
+	Get(id int64) (*Entry, error)
+	Clear() error
+	// Prune deletes entries older than before and reports how many
+	Prune(before time.Time) (int64, error)
+
+	CountUsers() (int, error)
+	ListUsers() ([]User, error)
+	GetUser(username string) (*User, error)
+	CreateUser(username, hash string) error
+	SetPassword(username, hash string) error
+	DeleteUser(username string) error
+
+	// Sessions are keyed by a hash of the cookie value
+	CreateSession(key, username string, expires time.Time) error
+	GetSession(key string) (username string, err error)
+	DeleteSession(key string) error
+	DeleteSessions(username string) error
+
+	// Settings are small values the console changes at runtime
+	Setting(key string) (string, error)
+	SetSetting(key, value string) error
+
+	Kind() string
+	Close() error
 }
 
-const schemaSQL = `
-CREATE TABLE IF NOT EXISTS requests (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  ts INTEGER NOT NULL,
-  method TEXT NOT NULL,
-  path TEXT NOT NULL,
-  query TEXT NOT NULL DEFAULT '',
-  status INTEGER NOT NULL,
-  duration_ms REAL NOT NULL,
-  kind TEXT NOT NULL DEFAULT '',
-  route TEXT NOT NULL DEFAULT '',
-  response TEXT NOT NULL DEFAULT '',
-  remote_ip TEXT NOT NULL DEFAULT '',
-  req_headers TEXT NOT NULL DEFAULT '{}',
-  req_body BLOB,
-  req_size INTEGER NOT NULL DEFAULT 0,
-  res_headers TEXT NOT NULL DEFAULT '{}',
-  res_body BLOB,
-  res_size INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS requests_route ON requests(route);
-CREATE INDEX IF NOT EXISTS requests_status ON requests(status);`
+// User is a console account
+type User struct {
+	Username string    `json:"username"`
+	Hash     string    `json:"-"`
+	Created  time.Time `json:"created"`
+}
 
-// Open opens (or creates) the database. keep is how many entries to retain.
-func Open(path string, keep int) (*Store, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schemaSQL); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("history database %s: %w", path, err)
-	}
+// ErrNotFound means no entry, user or session matched
+var ErrNotFound = errors.New("not found")
+
+// opener opens one kind of database from its URL
+type opener func(url string, keep int) (Store, error)
+
+var openers = map[string]opener{}
+
+// Open opens (or creates) the database. dsn is a file path (SQLite) or a
+// URL: sqlite:path, mysql://, postgres://, mongodb://. keep is how many
+// entries to retain (0: 5000).
+func Open(dsn string, keep int) (Store, error) {
 	if keep <= 0 {
 		keep = 5000
 	}
-	return &Store{db: db, keep: keep}, nil
-}
-
-// Close closes the database
-func (s *Store) Close() error { return s.db.Close() }
-
-// Add stores an entry and sets its ID
-func (s *Store) Add(e *Entry) error {
-	rh, _ := json.Marshal(e.ReqHeaders)
-	sh, _ := json.Marshal(e.ResHeaders)
-	res, err := s.db.Exec(`INSERT INTO requests (ts, method, path, query, status, duration_ms, kind, route, response, remote_ip, req_headers, req_body, req_size, res_headers, res_body, res_size)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		e.Time.UnixMilli(), e.Method, e.Path, e.Query, e.Status, e.DurationMs, e.Kind, e.Route, e.Response, e.RemoteIP,
-		string(rh), e.ReqBody, e.ReqSize, string(sh), e.ResBody, e.ResSize)
-	if err != nil {
-		return err
+	scheme := "sqlite"
+	if i := strings.Index(dsn, "://"); i > 0 {
+		scheme = strings.ToLower(dsn[:i])
+	} else if strings.HasPrefix(dsn, "sqlite:") {
+		dsn = strings.TrimPrefix(dsn, "sqlite:")
 	}
-	e.ID, _ = res.LastInsertId()
-	s.mu.Lock()
-	s.inserts++
-	prune := s.inserts%100 == 0
-	s.mu.Unlock()
-	if prune {
-		_, err = s.db.Exec(`DELETE FROM requests WHERE id <= (SELECT id FROM requests ORDER BY id DESC LIMIT 1 OFFSET ?)`, s.keep)
+	switch scheme {
+	case "postgresql":
+		scheme = "postgres"
+	case "mongodb+srv":
+		scheme = "mongodb"
+	case "sqlite", "file":
+		dsn = strings.TrimPrefix(strings.TrimPrefix(dsn, "sqlite://"), "file://")
+		scheme = "sqlite"
 	}
-	return err
-}
-
-// List returns entries newest first, without bodies or headers
-func (s *Store) List(f Filter) ([]Entry, error) {
-	var where []string
-	var args []any
-	if f.Method != "" {
-		where, args = append(where, "method = ?"), append(args, strings.ToUpper(f.Method))
-	}
-	if f.Status != "" {
-		st := strings.ToLower(f.Status)
-		if len(st) == 3 && strings.HasSuffix(st, "xx") && st[0] >= '1' && st[0] <= '5' {
-			lo := int(st[0]-'0') * 100
-			where, args = append(where, "status >= ? AND status < ?"), append(args, lo, lo+100)
-		} else {
-			where, args = append(where, "status = ?"), append(args, f.Status)
+	open, ok := openers[scheme]
+	if !ok {
+		if scheme == "mongodb" {
+			return nil, errors.New("this mockpit build has no MongoDB support: use a mockpit-full release, or build with -tags mongo")
 		}
+		return nil, fmt.Errorf("unsupported database %q (use a SQLite path, mysql://, postgres:// or mongodb://)", scheme)
 	}
-	if f.Path != "" {
-		where, args = append(where, "(path || CASE WHEN query = '' THEN '' ELSE '?' || query END) LIKE ? ESCAPE '\\'"), append(args, "%"+likeEscape(f.Path)+"%")
-	}
-	if f.Route != "" {
-		where, args = append(where, "route = ?"), append(args, f.Route)
-	}
-	if f.Kind != "" {
-		where, args = append(where, "kind = ?"), append(args, f.Kind)
-	}
-	if f.BeforeID > 0 {
-		where, args = append(where, "id < ?"), append(args, f.BeforeID)
-	}
-	q := `SELECT id, ts, method, path, query, status, duration_ms, kind, route, response, remote_ip, req_size, res_size FROM requests`
-	if len(where) > 0 {
-		q += " WHERE " + strings.Join(where, " AND ")
-	}
-	limit := f.Limit
-	if limit <= 0 || limit > 500 {
-		limit = 100
-	}
-	q += fmt.Sprintf(" ORDER BY id DESC LIMIT %d", limit)
-	rows, err := s.db.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Entry{}
-	for rows.Next() {
-		var e Entry
-		var ts int64
-		if err := rows.Scan(&e.ID, &ts, &e.Method, &e.Path, &e.Query, &e.Status, &e.DurationMs, &e.Kind, &e.Route, &e.Response, &e.RemoteIP, &e.ReqSize, &e.ResSize); err != nil {
-			return nil, err
-		}
-		e.Time = time.UnixMilli(ts)
-		out = append(out, e)
-	}
-	return out, rows.Err()
+	return open(dsn, keep)
 }
 
-// ErrNotFound means no entry has the ID
-var ErrNotFound = errors.New("no such history entry")
-
-// Get returns one entry with headers and bodies
-func (s *Store) Get(id int64) (*Entry, error) {
-	var e Entry
-	var ts int64
-	var rh, sh string
-	err := s.db.QueryRow(`SELECT id, ts, method, path, query, status, duration_ms, kind, route, response, remote_ip, req_headers, req_body, req_size, res_headers, res_body, res_size FROM requests WHERE id = ?`, id).
-		Scan(&e.ID, &ts, &e.Method, &e.Path, &e.Query, &e.Status, &e.DurationMs, &e.Kind, &e.Route, &e.Response, &e.RemoteIP, &rh, &e.ReqBody, &e.ReqSize, &sh, &e.ResBody, &e.ResSize)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
+// Redact hides the password in a database URL for logs
+func Redact(dsn string) string {
+	at := strings.LastIndex(dsn, "@")
+	i := strings.Index(dsn, "://")
+	if at < 0 || i < 0 {
+		return dsn
 	}
-	if err != nil {
-		return nil, err
+	creds := dsn[i+3 : at]
+	if u, _, ok := strings.Cut(creds, ":"); ok {
+		return dsn[:i+3] + u + ":***" + dsn[at:]
 	}
-	e.Time = time.UnixMilli(ts)
-	_ = json.Unmarshal([]byte(rh), &e.ReqHeaders)
-	_ = json.Unmarshal([]byte(sh), &e.ResHeaders)
-	e.ReqBodyText, e.ReqBase64 = bodyText(e.ReqBody)
-	e.ResBodyText, e.ResBase64 = bodyText(e.ResBody)
-	e.ReqTruncated, e.ResTruncated = len(e.ReqBody) < e.ReqSize, len(e.ResBody) < e.ResSize
-	return &e, nil
-}
-
-// Clear deletes every entry
-func (s *Store) Clear() error {
-	_, err := s.db.Exec(`DELETE FROM requests`)
-	return err
+	return dsn
 }
 
 // bodyText returns a body as text, or as base64 when it isn't UTF-8
@@ -223,6 +153,38 @@ func bodyText(b []byte) (string, string) {
 	return "", base64.StdEncoding.EncodeToString(b)
 }
 
+// likeEscape escapes LIKE wildcards with ! (portable across databases)
 func likeEscape(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+	return strings.NewReplacer(`!`, `!!`, `%`, `!%`, `_`, `!_`).Replace(s)
+}
+
+// statusRange reads 404 (exact) or a class such as 4xx
+func statusRange(st string) (lo, hi int, exact, ok bool) {
+	st = strings.ToLower(st)
+	if st == "" {
+		return 0, 0, false, false
+	}
+	if len(st) == 3 && strings.HasSuffix(st, "xx") && st[0] >= '1' && st[0] <= '5' {
+		lo = int(st[0]-'0') * 100
+		return lo, lo + 100, false, true
+	}
+	n := 0
+	if _, err := fmt.Sscanf(st, "%d", &n); err != nil {
+		return 0, 0, false, false
+	}
+	return n, n, true, true
+}
+
+func (f Filter) limit() int {
+	if f.Limit <= 0 || f.Limit > 500 {
+		return 100
+	}
+	return f.Limit
+}
+
+// fill sets the text forms of the bodies after a Get
+func (e *Entry) fill() {
+	e.ReqBodyText, e.ReqBase64 = bodyText(e.ReqBody)
+	e.ResBodyText, e.ResBase64 = bodyText(e.ResBody)
+	e.ReqTruncated, e.ResTruncated = len(e.ReqBody) < e.ReqSize, len(e.ResBody) < e.ResSize
 }

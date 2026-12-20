@@ -47,9 +47,44 @@
           "additionalProperties": false,
           "properties": {
             "enabled": { "type": "boolean", "default": true },
-            "path": { "type": "string", "pattern": "^/__", "default": "/__console", "description": "Must start with /__ (reserved for mockpit)" }
+            "path": { "type": "string", "pattern": "^/__", "default": "/__console", "description": "Must start with /__ (reserved for mockpit)" },
+            "auth": { "enum": ["token", "password"], "default": "token", "description": "token: the per-run link, this machine only. password: team accounts that sign in from any machine" },
+            "remote": { "type": "boolean", "description": "Token mode: answer other machines too (password mode always does)" }
           }
         },
+        "docs": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "OpenAPI documentation of the mock, served at /__docs",
+          "properties": {
+            "access": { "enum": ["public", "team", "password", "off"], "default": "public", "description": "team: console users (or the console token); password: one shared password set in the console" },
+            "path": { "type": "string", "pattern": "^/__", "default": "/__docs" },
+            "title": { "type": "string" },
+            "description": { "type": "string" }
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Prometheus metrics at /__metrics",
+          "properties": {
+            "enabled": { "type": "boolean", "default": true },
+            "token": { "type": "string", "description": "When set, scrapers send Authorization: Bearer <token>" }
+          }
+        },
+        "tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Serve HTTPS: certificates from Let's Encrypt for the domains, or your own cert and key files",
+          "properties": {
+            "domains": { "$ref": "#/definitions/strings" },
+            "email": { "type": "string", "description": "For Let's Encrypt expiry notices" },
+            "cacheDir": { "type": "string", "default": ".mockpit/certs" },
+            "cert": { "type": "string", "description": "PEM certificate file" },
+            "key": { "type": "string", "description": "PEM private key file" }
+          }
+        },
+        "fakeSeed": { "type": "integer", "minimum": 0, "description": "Seed for fake data, so every run produces the same values" },
         "cors": {
           "type": "object",
           "additionalProperties": false,
@@ -84,7 +119,8 @@
           "properties": {
             "enabled": { "type": "boolean", "default": true },
             "maxBodyBytes": { "type": "integer", "minimum": 0, "default": 65536, "description": "Bodies are cut to this size" },
-            "keep": { "type": "integer", "minimum": 1, "default": 5000, "description": "Older entries are deleted" }
+            "keep": { "type": "integer", "minimum": 1, "default": 5000, "description": "Older entries are deleted" },
+            "pruneDays": { "type": "integer", "minimum": 1, "description": "Delete entries older than this many days, hourly (run --auto-prune overrides it)" }
           }
         },
         "delay": { "$ref": "#/definitions/ms" },
@@ -217,7 +253,24 @@
         "filename": { "type": "string", "description": "Attachment name (implies download)" },
         "redirect": { "type": "string", "description": "Location to redirect to (status defaults to 302)" },
         "delay": { "$ref": "#/definitions/ms" },
-        "noTemplate": { "type": "boolean", "description": "Send strings as written, without templating" }
+        "noTemplate": { "type": "boolean", "description": "Send strings as written, without templating" },
+        "webhooks": {
+          "type": "array",
+          "description": "Requests sent after answering (templated like the response)",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["url"],
+            "properties": {
+              "url": { "type": "string" },
+              "method": { "type": "string", "default": "POST" },
+              "headers": { "$ref": "#/definitions/headers" },
+              "json": { "description": "JSON body (templated)" },
+              "body": { "type": "string" },
+              "delay": { "$ref": "#/definitions/ms" }
+            }
+          }
+        }
       },
       "not": {
         "anyOf": [
@@ -237,7 +290,19 @@
         "body": { "$ref": "#/definitions/schemaRef" },
         "query": { "$ref": "#/definitions/schemaRef" },
         "headers": { "$ref": "#/definitions/schemaRef", "description": "Header names are lowercase" },
-        "status": { "type": "integer", "minimum": 400, "maximum": 499, "default": 422, "description": "Status for schema failures (malformed JSON is always 400)" }
+        "rules": {
+          "type": "object",
+          "description": "Laravel-style rules per field, checked against the query and body merged (body wins). Field names are dot paths; * matches every list item.",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string", "examples": ["required|string|min:3|max:60"] },
+              { "type": "array", "items": { "type": "string" } },
+              { "type": "object", "description": "Each key is a rule (type, required, nullable, min, max, in, regex…); rules adds more" }
+            ]
+          }
+        },
+        "messages": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Custom messages keyed field.rule or rule; :attribute, :min, :max, :values… are replaced" },
+        "status": { "type": "integer", "minimum": 400, "maximum": 499, "default": 422, "description": "Status for schema and rule failures (malformed JSON is always 400)" }
       }
     },
     "route": {

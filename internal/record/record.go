@@ -46,7 +46,7 @@ func New(target, out string) (*Recorder, error) {
 		return nil, fmt.Errorf("target %q is not an http(s) URL", target)
 	}
 	f := &config.File{Schema: config.SchemaURL, Version: 1}
-	if _, err := os.Stat(out); err == nil {
+	if _, err := os.Stat(out); out != "" && err == nil {
 		d, err := config.ReadDoc(out)
 		if err != nil {
 			return nil, err
@@ -55,6 +55,9 @@ func New(target, out string) (*Recorder, error) {
 	}
 	return &Recorder{target: u, path: out, file: f, Logf: func(string, ...any) {}}, nil
 }
+
+// Target is the recorded API's URL
+func (rec *Recorder) Target() string { return rec.target.String() }
 
 // Handler returns the proxy
 func (rec *Recorder) Handler() http.Handler {

@@ -17,11 +17,12 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/MayR-Labs/mockpit-go/internal/config"
 	"github.com/MayR-Labs/mockpit-go/internal/history"
@@ -49,12 +50,15 @@ type Console struct {
 	token   string
 	version string
 	static  http.Handler
+	limit   *limiter
+	// secretOnce guards creating the docs signing secret
+	secretOnce sync.Mutex
 }
 
 // New returns the console for srv
 func New(srv *server.Server, token, version string) *Console {
 	sub, _ := fs.Sub(dist, "dist")
-	return &Console{srv: srv, token: token, version: version, static: http.FileServer(http.FS(sub))}
+	return &Console{srv: srv, token: token, version: version, static: http.FileServer(http.FS(sub)), limit: &limiter{hits: map[string][]time.Time{}}}
 }
 
 // ServeHTTP serves the UI and, under /api/, the API
@@ -65,7 +69,16 @@ func (c *Console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, cp+"/", http.StatusFound)
 		return
 	}
+	if c.servePages(w, r, rest) {
+		return
+	}
 	if !strings.HasPrefix(rest, "/api/") {
+		if rest == "/" && c.passwordMode() {
+			if _, ok := c.sessionUser(r); !ok {
+				http.Redirect(w, r, cp+"/login", http.StatusFound)
+				return
+			}
+		}
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:")
@@ -74,17 +87,32 @@ func (c *Console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.static.ServeHTTP(w, r2)
 		return
 	}
-	if err := c.authorize(r); err != nil {
+	user, err := c.authorize(r)
+	if err != nil {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized", "message": err.Error()})
 		return
 	}
-	c.api(w, r, strings.TrimPrefix(rest, "/api"))
+	c.api(w, r, strings.TrimPrefix(rest, "/api"), user)
 }
 
 // authorize checks the token and that the request comes from this machine's
 // browser: a loopback Host (defeats DNS rebinding) and, when the browser sends
 // one, a same-origin Origin
-func (c *Console) authorize(r *http.Request) error {
+// In password mode a session cookie replaces the token and other machines
+// may connect; it returns the signed-in user.
+func (c *Console) authorize(r *http.Request) (string, error) {
+	if !sameOrigin(r) {
+		return "", errors.New("cross-origin requests are not allowed")
+	}
+	if c.passwordMode() {
+		if u, ok := c.sessionUser(r); ok {
+			return u, nil
+		}
+		return "", errors.New("sign in to the console")
+	}
+	if srv := c.srv.Set().Server; srv.Console != nil && srv.Console.Remote {
+		return "", c.checkToken(r)
+	}
 	host := r.Host
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
@@ -92,15 +120,13 @@ func (c *Console) authorize(r *http.Request) error {
 	host = strings.Trim(host, "[]")
 	if host != "localhost" && !strings.HasSuffix(host, ".localhost") {
 		if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-			return errors.New("the console API only answers on localhost")
+			return "", errors.New("the console API only answers on localhost")
 		}
 	}
-	if o := r.Header.Get("Origin"); o != "" {
-		u, err := url.Parse(o)
-		if err != nil || u.Host != r.Host {
-			return errors.New("cross-origin requests are not allowed")
-		}
-	}
+	return "", c.checkToken(r)
+}
+
+func (c *Console) checkToken(r *http.Request) error {
 	got := r.Header.Get(TokenHeader)
 	if subtle.ConstantTimeCompare([]byte(got), []byte(c.token)) != 1 {
 		return errors.New("missing or wrong console token: open the console link `mockpit run` printed")
@@ -108,10 +134,16 @@ func (c *Console) authorize(r *http.Request) error {
 	return nil
 }
 
-func (c *Console) api(w http.ResponseWriter, r *http.Request, p string) {
+func (c *Console) api(w http.ResponseWriter, r *http.Request, p, user string) {
+	if c.srv.ReadOnly() && ((strings.HasPrefix(p, "/files/") && r.Method == http.MethodPut) || (p == "/data" && r.Method == http.MethodPut)) {
+		fail(w, http.StatusForbidden, "read_only", "mockpit runs with --read-only: the config and data files can't be changed")
+		return
+	}
 	switch {
+	case p == "/access" || strings.HasPrefix(p, "/access/") || strings.HasPrefix(p, "/users"):
+		c.access(w, r, p, user)
 	case p == "/info" && r.Method == http.MethodGet:
-		c.info(w)
+		c.info(w, user)
 	case strings.HasPrefix(p, "/files/"):
 		i, err := strconv.Atoi(strings.TrimPrefix(p, "/files/"))
 		if err != nil {
@@ -155,7 +187,7 @@ func (c *Console) api(w http.ResponseWriter, r *http.Request, p string) {
 			fail(w, http.StatusUnprocessableEntity, "invalid_config", err.Error())
 			return
 		}
-		c.info(w)
+		c.info(w, user)
 	default:
 		fail(w, http.StatusNotFound, "not_found", "no such API endpoint")
 	}
@@ -170,7 +202,7 @@ type fileInfo struct {
 	HasServer bool   `json:"hasServer"`
 }
 
-func (c *Console) info(w http.ResponseWriter) {
+func (c *Console) info(w http.ResponseWriter, user string) {
 	set, e := c.srv.Set(), c.srv.Engine()
 	var files []fileInfo
 	for i, d := range set.Docs {
@@ -188,6 +220,10 @@ func (c *Console) info(w http.ResponseWriter) {
 		"dataDir":     rel(set.Dir, set.DataDir()),
 		"history":     c.srv.History != nil,
 		"proxy":       set.Server.Proxy != nil,
+		"readOnly":    c.srv.ReadOnly(),
+		"auth":        map[bool]string{true: "password", false: "token"}[set.Server.PasswordAuth()],
+		"user":        user,
+		"docs":        map[string]string{"access": set.Server.DocsAccess(), "path": set.Server.DocsPath()},
 	})
 }
 

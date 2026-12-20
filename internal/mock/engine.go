@@ -302,6 +302,9 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	e.unmatched(w, r, req)
 }
 
+// SetProxy replaces the handler for unmatched requests (record mode)
+func (e *Engine) SetProxy(h http.Handler) { e.proxy = h }
+
 func (e *Engine) unmatched(w http.ResponseWriter, r *http.Request, req *Request) {
 	meta := metaFrom(r.Context())
 	if e.proxy != nil {

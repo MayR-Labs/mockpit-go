@@ -10,6 +10,7 @@ import (
 
 	"github.com/MayR-Labs/mockpit-go/internal/config"
 	"github.com/MayR-Labs/mockpit-go/internal/jsonschema"
+	"github.com/MayR-Labs/mockpit-go/internal/rules"
 )
 
 // validator checks requests against JSON Schemas
@@ -17,6 +18,7 @@ type validator struct {
 	body, query, headers *jsonschema.Schema
 	queryTypes           map[string]string
 	bodyTypes            map[string]string
+	rules                *rules.Set
 	status               int
 }
 
@@ -56,6 +58,11 @@ func (e *Engine) compileValidate(v *config.Validate) (*validator, error) {
 	}
 	if out.headers, _, err = load("headers", v.Headers); err != nil {
 		return nil, err
+	}
+	if len(v.Rules) > 0 {
+		if out.rules, err = rules.Compile(v.Rules, v.Messages); err != nil {
+			return nil, err
+		}
 	}
 	out.queryTypes = propertyTypes(qraw)
 	out.bodyTypes = propertyTypes(braw)
@@ -153,8 +160,50 @@ func (v *validator) check(req *Request) *apiError {
 		}
 		add("headers", v.headers.Validate(h))
 	}
+	if v.rules != nil {
+		if ae := v.checkRules(req, &details); ae != nil {
+			return ae
+		}
+	}
 	if len(details) == 0 {
 		return nil
 	}
 	return &apiError{Status: v.status, Code: "validation_failed", Message: "The request is invalid", Details: details}
+}
+
+// checkRules runs the Laravel-style rules on the query merged with the body
+func (v *validator) checkRules(req *Request, details *[]ErrorDetail) *apiError {
+	if req.Kind == BodyJSON && req.JSONErr != nil {
+		return &apiError{Status: http.StatusBadRequest, Code: "invalid_json", Message: "The request body is not valid JSON: " + req.JSONErr.Error()}
+	}
+	input := map[string]any{}
+	for k, vals := range req.Query {
+		if len(vals) == 1 {
+			input[k] = vals[0]
+		} else {
+			input[k] = toAny(vals)
+		}
+	}
+	var data any = input
+	if req.Kind != BodyNone && req.Kind != BodyText {
+		switch b := req.Body().(type) {
+		case map[string]any:
+			for k, x := range b {
+				input[k] = x
+			}
+		case nil:
+		default:
+			data = b // a top-level list: rules use paths like *.name
+		}
+	}
+	for _, e := range v.rules.Validate(data) {
+		where := "body"
+		if top, _, _ := strings.Cut(e.Field, "."); req.Query.Has(top) {
+			if m, ok := req.Body().(map[string]any); !ok || m[top] == nil {
+				where = "query"
+			}
+		}
+		*details = append(*details, ErrorDetail{Location: where, Field: e.Field, Message: e.Message})
+	}
+	return nil
 }

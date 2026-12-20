@@ -27,6 +27,8 @@ All notable changes to this project are documented here. The format follows
 - The console has roomier spacing, a sidebar, and a save bar that says when
   there are unsaved changes.
 - A console link can point at a page: `#/history&token=…`.
+- New logo: a JSON object with placeholder dots, `{•••}`, a stand-in API
+  response. The console and README say they are made by MLabs.
 
 ## [0.2.0] - 2026-12-20
 

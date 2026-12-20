@@ -13,6 +13,7 @@ function TokenScreen({ onToken }) {
   return html`<div class="center"><div class="lock">
     <${Mark} size=${44} />
     <h1>mockpit console</h1>
+    <p class="eyebrow">Made by MLabs</p>
     <p>Open the console link that <code>mockpit run</code> printed in your terminal, or paste its token here.</p>
     <form onSubmit=${open}>
       <input class="mono" placeholder="token" autoFocus value=${t} onInput=${(e) => setT(e.target.value)} />
@@ -35,7 +36,7 @@ function Sidebar({ ctx, view, open, onClose }) {
   const copy = () => { navigator.clipboard?.writeText(ctx.mockURL); setCopied(true); setTimeout(() => setCopied(false), 1500) }
   return html`<aside class=${cx('sidebar', open && 'open')} aria-label="Navigation">
     <div class="side-head">
-      <a class="brand" href="#/routes" onClick=${onClose}><${Mark} size=${28} /><span>mockpit</span></a>
+      <a class="brand" href="#/routes" onClick=${onClose}><${Mark} size=${30} /><span class="brand-name"><span>mockpit</span><small>by MLabs</small></span></a>
       <button class="icon-btn only-mobile" aria-label="Close menu" onClick=${onClose}><${Icon} name="x" size=${20} /></button>
     </div>
     <nav>${nav.map(([k, label, icon, n]) => html`<a class=${cx('nav-item', view === k && 'on')} href=${'#/' + k} onClick=${onClose} aria-current=${view === k ? 'page' : undefined}>
@@ -49,7 +50,8 @@ function Sidebar({ ctx, view, open, onClose }) {
           <button class="ghost small" onClick=${ctx.reload} title="Read the files again"><${Icon} name="refresh" size=${14} />Reload</button>
         </div>
       </div>
-      <p class="side-meta">${ctx.docs.map((d) => d.name).join(', ')} · ${ctx.info.endpoints.length} endpoints · v${ctx.info.version.replace(/^v/, '')}</p>
+      <p class="side-meta">${ctx.docs.map((d) => d.name).join(', ')} · ${ctx.info.endpoints.length} endpoints</p>
+      <a class="made-by" href="https://opensource.mlabs.ng" target="_blank" rel="noopener"><span>mockpit v${ctx.info.version.replace(/^v/, '')}</span><span>Made by <b>MLabs</b></span></a>
     </div>
   </aside>`
 }
@@ -127,7 +129,7 @@ function App() {
   return html`<div class=${cx('app', drawer && 'drawer-open')}>
     <header class="topbar only-mobile">
       <button class="icon-btn" aria-label="Open menu" onClick=${() => setDrawer(true)}><${Icon} name="menu" size=${22} /></button>
-      <a class="brand" href="#/routes"><${Mark} size=${26} /><span>mockpit</span></a>
+      <a class="brand" href="#/routes"><${Mark} size=${28} /><span class="brand-name"><span>mockpit</span><small>by MLabs</small></span></a>
       <a class="topbar-live" href=${ctx.mockURL} target="_blank" rel="noopener" aria-label="Open the mock API"><i class="dot"></i></a>
     </header>
     <${Sidebar} ctx=${ctx} view=${view} open=${drawer} onClose=${() => setDrawer(false)} />

@@ -50,6 +50,12 @@ h1, h2, h3, h4, p { margin: 0; }
 .side-head { display: flex; align-items: center; justify-content: space-between; padding: 20px 20px 16px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; letter-spacing: -.02em; color: var(--text); }
 .brand:hover { text-decoration: none; }
+.brand-name { display: flex; flex-direction: column; line-height: 1; }
+.brand-name small, .eyebrow { margin-top: 4px; font: 500 9.5px var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--faint); }
+.made-by { display: flex; justify-content: space-between; gap: 8px; padding: 10px 4px 0; border-top: 1px solid var(--line); font-size: 12px; color: var(--faint); }
+.made-by b { color: var(--muted); font-weight: 600; }
+.made-by:hover { text-decoration: none; }
+.made-by:hover b { color: var(--accent-ink); }
 .sidebar nav { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; }
 .nav-item { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: var(--radius); color: var(--muted); font-weight: 500; position: relative; }
 .nav-item:hover { background: var(--raised); color: var(--text); text-decoration: none; }
@@ -335,6 +341,7 @@ table.kv td:first-child { color: var(--muted); white-space: nowrap; width: 1%; p
 .center { display: grid; place-items: center; min-height: 100vh; padding: 24px; }
 .lock { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 14px; }
 .lock h1 { font-size: 24px; letter-spacing: -.02em; margin-top: 8px; }
+.lock .eyebrow { margin-top: -8px; }
 .lock p { color: var(--muted); }
 .lock form { display: flex; gap: 8px; margin-top: 6px; }
 

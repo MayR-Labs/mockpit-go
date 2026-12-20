@@ -95,12 +95,14 @@ const ICONS = {
 
 export const Icon = ({ name, size = 18 }) => html`<svg class="icon" width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${ICONS[name]} /></svg>`
 
-// The brand mark: an instrument gauge (mock + cockpit). Same as docs/assets/logo.svg.
+// The brand mark: a JSON object with placeholder dots, a stand-in API
+// response. Same as docs/assets/logo.svg.
 export const Mark = ({ size = 28 }) => html`<svg class="mark" width=${size} height=${size} viewBox="0 0 32 32" aria-hidden="true">
   <rect width="32" height="32" rx="8" fill="#FF5B1F" />
-  <path d="M9.64 23.36A9 9 0 1 1 22.36 23.36" fill="none" stroke="#17120E" stroke-width="2.6" stroke-linecap="round" />
-  <path d="M16 17 20.6 11.6" stroke="#17120E" stroke-width="2.6" stroke-linecap="round" />
-  <circle cx="16" cy="17" r="2.4" fill="#17120E" />
+  <path d="M11.2 8C9 8 8.6 9.1 8.6 11V13.3C8.6 15 7.9 16 6.4 16 7.9 16 8.6 17 8.6 18.7V21C8.6 22.9 9 24 11.2 24M20.8 8C23 8 23.4 9.1 23.4 11V13.3C23.4 15 24.1 16 25.6 16 24.1 16 23.4 17 23.4 18.7V21C23.4 22.9 23 24 20.8 24" fill="none" stroke="#17120E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="13.1" cy="16" r="1.45" fill="#17120E" />
+  <circle cx="16" cy="16" r="1.45" fill="#17120E" />
+  <circle cx="18.9" cy="16" r="1.45" fill="#17120E" />
 </svg>`
 
 // A route path with its parameters (:id, {id}, *, **) picked out

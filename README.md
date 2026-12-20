@@ -2,6 +2,8 @@
 
 # mockpit
 
+<sub>Made by [MLabs](https://opensource.mlabs.ng) · free and open source</sub>
+
 **mockpit** is a local mock API server you configure with one JSON or YAML file. Commit the file and everyone on the team runs the same mock API: routes, responses, fake data, auth, validation, errors and stateful collections. A console in the browser edits the file for you and shows every request that came in.
 
 ```bash
@@ -219,4 +221,4 @@ For a live dev loop, run `mockpit run` on port 4010 and `npm run dev` in `intern
 
 ---
 
-MIT © [MayR Labs](https://mlabs.ng)
+Made by [MLabs](https://opensource.mlabs.ng), the open-source side of [MLabs Technologies](https://mlabs.ng). MIT licensed.

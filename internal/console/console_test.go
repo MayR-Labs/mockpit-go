@@ -162,3 +162,46 @@ func TestConsoleEditsFileAndServesWithoutRestart(t *testing.T) {
 }
 
 func jsonInt(i int64) string { b, _ := json.Marshal(i); return string(b) }
+
+func TestDataFolderUploadAndList(t *testing.T) {
+	ts, cfg := setup(t)
+	auth := map[string]string{TokenHeader: tok}
+	api := ts.URL + "/__console/api/data"
+
+	code, body := req(t, "GET", api, "", auth)
+	if code != 200 || !strings.Contains(body, `"files":[]`) {
+		t.Fatalf("empty list: %d %s", code, body)
+	}
+	if code, body := req(t, "PUT", api+"?path=seeds/users.json", `[{"id":1}]`, auth); code != 201 || !strings.Contains(body, `"path":"seeds/users.json"`) {
+		t.Fatalf("upload: %d %s", code, body)
+	}
+	got, err := os.ReadFile(filepath.Join(filepath.Dir(cfg), ".mockpit", "data", "seeds", "users.json"))
+	if err != nil || string(got) != `[{"id":1}]` {
+		t.Fatalf("written file: %v %q", err, got)
+	}
+	if code, _ := req(t, "PUT", api+"?path=seeds/users.json", `[]`, auth); code != 409 {
+		t.Fatalf("overwrite without asking: %d", code)
+	}
+	if code, _ := req(t, "PUT", api+"?path=seeds/users.json&overwrite=1", `[]`, auth); code != 201 {
+		t.Fatalf("overwrite: %d", code)
+	}
+	if code, body := req(t, "GET", api, "", auth); code != 200 || !strings.Contains(body, `"path":"seeds/users.json","size":2`) {
+		t.Fatalf("list: %d %s", code, body)
+	}
+	for _, bad := range []string{"", "../escape.txt", "/etc/x", "a/../../x", ".hidden", "dir/.git/config"} {
+		if code, _ := req(t, "PUT", api+"?path="+bad, "x", auth); code != 400 {
+			t.Errorf("path %q: got %d, want 400", bad, code)
+		}
+	}
+	if code, _ := req(t, "PUT", api+"?path=x.txt", "x", nil); code != 401 {
+		t.Fatalf("no token: %d", code)
+	}
+}
+
+func TestDataUploadTooLarge(t *testing.T) {
+	ts, _ := setup(t)
+	big := strings.Repeat("a", MaxUpload+1)
+	if code, _ := req(t, "PUT", ts.URL+"/__console/api/data?path=big.bin", big, map[string]string{TokenHeader: tok}); code != 413 {
+		t.Fatalf("got %d, want 413", code)
+	}
+}

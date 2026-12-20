@@ -126,6 +126,10 @@ func (c *Console) api(w http.ResponseWriter, r *http.Request, p string) {
 		default:
 			fail(w, http.StatusMethodNotAllowed, "method_not_allowed", r.Method+" is not allowed")
 		}
+	case p == "/data" && r.Method == http.MethodGet:
+		c.listData(w)
+	case p == "/data" && r.Method == http.MethodPut:
+		c.putData(w, r)
 	case p == "/history" && r.Method == http.MethodGet:
 		c.listHistory(w, r)
 	case p == "/history" && r.Method == http.MethodDelete:

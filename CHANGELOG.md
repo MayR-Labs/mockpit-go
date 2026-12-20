@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A rebuilt console.** Every route, resource and server setting has its own
+  form, so you never type JSON: a status picker with reason phrases, body type
+  tabs, condition rows, header and content-type suggestions, sliders for chaos
+  rates, presets for delays, and a field-by-field builder for body schemas.
+- Response bodies, templates and partials get a code editor with syntax
+  highlighting for JSON, XML and HTML, a Format button, completion for
+  template functions, data and path parameter names, and menus that insert
+  fake data, dates and request values.
+- A **Data files** page, and upload from any file field: files are saved to
+  the data folder. The console API has `GET /data` and `PUT /data?path=`.
+- Responses that start from a template show its status and body.
+- *Copy curl* on routes and *Copy as curl* on history entries.
+- The console works on phones: the sidebar becomes a drawer and forms stack.
+
+### Changed
+
+- The console has roomier spacing, a sidebar, and a save bar that says when
+  there are unsaved changes.
+- A console link can point at a page: `#/history&token=…`.
+
+## [0.2.0] - 2026-12-20
+
 ### Changed
 
 - **Everything except the config lives in `.mockpit/`.** The data folder
@@ -52,5 +76,6 @@ All notable changes to this project are documented here. The format follows
   min-json), **`import openapi`**, **`record --target`** and **`doctor`**.
 - JSON Schema for the config at `schema/mockpit.schema.json`.
 
-[Unreleased]: https://github.com/MayR-Labs/mockpit-go/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/MayR-Labs/mockpit-go/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/MayR-Labs/mockpit-go/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/MayR-Labs/mockpit-go/releases/tag/v0.1.0

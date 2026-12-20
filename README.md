@@ -151,9 +151,25 @@ The full config reference, with every field and template helper, is in [docs/con
 
 `mockpit run` serves the console at `/__console` (change it with `server.console.path`; every path under `/__` is reserved for mockpit).
 
-- **Routes**: the table in matching order, and an editor for each route (form or raw JSON): responses with their body, status, headers, conditions and cookies, plus the route's controls.
-- **Templates**, **Resources** (edit, reset the data, open the endpoint) and **Server** settings.
-- **History**: every request with filters (method, status such as `4xx`, path, route), live refresh, and the full request and response.
+<p align="center"><img src="docs/assets/screenshots/routes.png" alt="The routes page: each route with its method, path, controls and response statuses" width="860"></p>
+
+- **Routes**: every route in matching order, with search. The editor has a form for everything a route can do, so you never write JSON by hand:
+  - **Responses** as tabs. Pick a status from a list with reason phrases, then the body type (JSON, text, HTML, XML, a data file, a redirect, binary, or empty). Bodies get a code editor with syntax highlighting, a Format button, completion for template functions and `.params` names, and menus that insert fake data, dates and request values.
+  - **Conditions** ("answer with this response when the `id` path param is `0`") as rows of source, name, operator and value, with suggestions for header names.
+  - **Controls** as switches: match conditions, request validation (build a body schema field by field, write JSON Schema, or point at a file), auth, delay, rate limit and chaos. Each one says in a line what it does, and shows the server-wide setting it falls back to.
+- **Resources**: the collection's settings, its seed data (in the config, or a JSON file from the data folder), its endpoints, and a button to reset the data.
+- **Templates & partials**, edited with the same response form and code editor.
+- **Data files**: what is in `.mockpit/data/`. Upload files by dropping them on the page, or from any file field in the editor.
+- **Server**: address, base path, the defaults for every route (auth, delay, rate limit, chaos), CORS, proxy, response headers, error bodies with a preview, and history.
+- **History**: every request with filters (method, status such as `4xx`, path, route), live refresh, the full request and response, and *Copy as curl*.
+
+<p align="center"><img src="docs/assets/screenshots/route-editor.png" alt="The route editor: request, responses with a condition and a highlighted JSON body" width="640"></p>
+
+<p align="center"><img src="docs/assets/screenshots/history.png" alt="History with a request open next to the list" width="860"></p>
+
+On a phone or a narrow window the sidebar becomes a drawer:
+
+<p align="center"><img src="docs/assets/screenshots/mobile-routes.png" alt="The routes page on a phone" width="260">&nbsp;&nbsp;<img src="docs/assets/screenshots/mobile-drawer.png" alt="The navigation drawer open on a phone" width="260"></p>
 
 Saving checks the edit against the schema and compiles the whole config first; nothing invalid is written. If the file changed on disk since the page loaded, the save is refused rather than overwriting it.
 

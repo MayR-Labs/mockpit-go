@@ -100,6 +100,8 @@ curl -X POST -H 'X-Mockpit-Token: dev' 'localhost:4010/__console/api/resources/r
 | `PUT /files/{i}` | `{hash, doc}`: replace a file. 409 if it changed since `hash`, 422 if the result doesn't validate or compile. Written in the file's format, then reloaded. |
 | `POST /reload` | reload the files now |
 | `POST /resources/reset[?name=a,b]` | restore resources to their seed |
+| `GET /data` | files in the data folder: `{dir, files: [{path, size, modified}], maxUpload}`; dot files are left out |
+| `PUT /data?path=a/b.csv[&overwrite=1]` | upload the raw request body to that path in the data folder (folders are created). 409 if the file exists and `overwrite` isn't set, 413 over 32 MiB. |
 | `GET /history` | newest first; filters `method`, `status` (`404` or `4xx`), `path` (contains), `route`, `kind`, `before` (an id, for paging), `limit` (up to 500) |
 | `GET /history/{id}` | one entry with headers and bodies (non-UTF-8 bodies as base64) |
 | `DELETE /history` | clear the history |

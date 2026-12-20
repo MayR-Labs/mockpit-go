@@ -74,6 +74,17 @@ Node. After changing the UI run `go generate ./internal/console` and commit
 `dist/`; CI fails when `dist/` doesn't match the sources. For live UI work run
 `mockpit run --token dev` and `npm run dev` in `web/` (it proxies the API).
 
+`web/src` modules: `api.js` (token, fetch, upload), `lib.js` (htm, helpers,
+icons, logo), `ui.js` (form inputs: Field, Combo, Chips, Segmented, Toggle,
+KeyValue, ControlCard…), `hints.js` (suggestion lists: statuses, headers,
+content types, template functions), `editor.js` (CodeMirror code editor with
+template completion), `controls.js` (editors for match, auth, validate, rate
+limit, chaos, delay, headers, cookies, CORS, errors, proxy, file picker),
+`routes.js` (routes list, route and response editors, save bar), `views.js`
+(templates, resources, data files, server, history) and `main.js` (shell,
+drawer, routing). Editors keep the config's own shape: a field the form
+leaves empty is removed, never written as an empty value.
+
 ## Coding standards
 
 - `gofmt`, `go vet`, idiomatic Go; wrap errors with `fmt.Errorf("context: %w", err)`.

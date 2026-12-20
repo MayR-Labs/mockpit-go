@@ -147,3 +147,34 @@ func TestSaveKeepsFormat(t *testing.T) {
 		t.Fatalf("unexpected JSON output:\n%s", data)
 	}
 }
+
+func TestSaveKeepsComments(t *testing.T) {
+	dir := t.TempDir()
+	p := write(t, dir, "mockpit.yaml", `# yaml-language-server: $schema=x
+# top comment
+server:
+  port: 4010 # the port
+routes:
+  # health check
+  - id: health
+    path: /health
+  # second
+  - id: two
+    path: /two
+`)
+	doc, err := ReadDoc(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.File.Routes = append([]*Route{{ID: "new", Path: "/new"}}, doc.File.Routes...) // shift positions
+	doc.File.Server.Port = 5000
+	if err := Save(p, doc.File); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(p)
+	for _, c := range []string{"# yaml-language-server", "# top comment", "port: 5000 # the port", "# health check\n  - id: health", "# second\n  - id: two"} {
+		if !strings.Contains(string(data), c) {
+			t.Fatalf("lost %q:\n%s", c, data)
+		}
+	}
+}

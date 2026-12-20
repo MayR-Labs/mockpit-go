@@ -82,7 +82,11 @@ func FormatOf(path string) string {
 // Load reads the named files (or the default one in the current folder) and
 // every file they include, then merges them. It checks each file against the
 // JSON Schema and the result for consistency.
-func Load(paths []string) (*Set, error) {
+func Load(paths []string) (*Set, error) { return LoadWith(paths, nil) }
+
+// LoadWith is Load with some files' content replaced (keyed by absolute
+// path), to check an edit before writing it
+func LoadWith(paths []string, replace map[string][]byte) (*Set, error) {
 	if len(paths) == 0 {
 		p, err := Find(".")
 		if err != nil {
@@ -102,7 +106,12 @@ func Load(paths []string) (*Set, error) {
 			return nil
 		}
 		seen[abs] = true
-		doc, err := ReadDoc(p)
+		var doc *Doc
+		if data, ok := replace[abs]; ok {
+			doc, err = docFrom(p, data)
+		} else {
+			doc, err = ReadDoc(p)
+		}
 		if err != nil {
 			return err
 		}
@@ -198,6 +207,10 @@ func ReadDoc(path string) (*Doc, error) {
 	if err != nil {
 		return nil, err
 	}
+	return docFrom(path, data)
+}
+
+func docFrom(path string, data []byte) (*Doc, error) {
 	format := FormatOf(path)
 	f, err := Decode(data, format)
 	if err != nil {
@@ -262,9 +275,24 @@ func Encode(f *File, format string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// Save writes f to path in the path's format, atomically
+// EncodeOver renders f in format like Encode; for YAML it keeps the
+// comments of old, the content being replaced
+func EncodeOver(f *File, format string, old []byte) ([]byte, error) {
+	if format != FormatYAML || len(old) == 0 {
+		return Encode(f, format)
+	}
+	js, err := Encode(f, FormatJSON)
+	if err != nil {
+		return nil, err
+	}
+	return jsonToYAMLKeeping(js, old)
+}
+
+// Save writes f to path in the path's format, atomically, keeping the
+// comments of a YAML file it replaces
 func Save(path string, f *File) error {
-	data, err := Encode(f, FormatOf(path))
+	old, _ := os.ReadFile(path)
+	data, err := EncodeOver(f, FormatOf(path), old)
 	if err != nil {
 		return err
 	}

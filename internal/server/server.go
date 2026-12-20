@@ -368,3 +368,11 @@ func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 func (r *recorder) ReadFrom(src io.Reader) (int64, error) {
 	return io.Copy(struct{ io.Writer }{r}, src)
 }
+
+// Paths returns the files named on the command line (empty: the default file)
+func (s *Server) Paths() []string { return s.opts.Paths }
+
+// Logf writes a status line to the terminal log
+func (s *Server) Logf(format string, a ...any) {
+	fmt.Fprintln(s.opts.Log, utils.Colorize(utils.ColorBlue, fmt.Sprintf(format, a...)))
+}

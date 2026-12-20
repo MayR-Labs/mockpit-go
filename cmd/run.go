@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/MayR-Labs/mockpit-go/internal/console"
 	"github.com/MayR-Labs/mockpit-go/internal/server"
 	"github.com/MayR-Labs/mockpit-go/internal/utils"
 )
@@ -25,6 +26,7 @@ var (
 	runQuiet     bool
 	runNoWatch   bool
 	runNoHistory bool
+	runToken     string
 )
 
 var runCmd = &cobra.Command{
@@ -39,7 +41,13 @@ config keeps serving. Stateful resources keep their data across reloads unless
 their definition changed.
 
 Requests and responses are stored in .mockpit/history.db (SQLite) next to the
-first file, which ignores itself in git; see them in the console.`,
+first file, which ignores itself in git; see them in the console.
+
+The console (default /__console) edits routes, responses, templates,
+resources and server settings, writing back to the files in their own format,
+and browses the history. It only answers this machine, and its API needs the
+token in the printed link (new each run; set --token or MOCKPIT_TOKEN to fix
+it, e.g. for scripts that reset resources).`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		srv, err := server.New(server.Options{Paths: args, Log: os.Stderr, Quiet: runQuiet, NoHistory: runNoHistory})
 		if err != nil {
@@ -51,6 +59,14 @@ first file, which ignores itself in git; see them in the console.`,
 				warn("%v", err)
 			}
 		}
+		token := runToken
+		if token == "" {
+			token = os.Getenv("MOCKPIT_TOKEN")
+		}
+		if token == "" {
+			token = console.NewToken()
+		}
+		srv.Console = console.New(srv, token, Version)
 		host, port := srv.Set().Server.Addr()
 		if cmd.Flags().Changed("host") {
 			host = runHost
@@ -67,6 +83,9 @@ first file, which ignores itself in git; see them in the console.`,
 
 		success("mockpit %s serving %d endpoint(s)", Version, len(srv.Engine().Routes()))
 		plain("   Mock API  %s", utils.Colorize(utils.ColorCyan, base+srv.Set().Server.BasePath))
+		if set := srv.Set().Server; set.ConsoleEnabled() {
+			plain("   Console   %s", utils.Colorize(utils.ColorCyan, base+set.ConsolePath()+"/#token="+token))
+		}
 		if srv.History != nil {
 			plain("   History   %s", utils.Colorize(utils.ColorGray, filepath.Join(srv.Set().StateDir(), "history.db")))
 		}
@@ -135,6 +154,7 @@ func init() {
 	runCmd.Flags().StringVar(&runHost, "host", "", "host to listen on (overrides server.host)")
 	runCmd.Flags().BoolVarP(&runQuiet, "quiet", "q", false, "don't log requests")
 	runCmd.Flags().BoolVar(&runNoWatch, "no-watch", false, "don't reload when the files change")
+	runCmd.Flags().StringVar(&runToken, "token", "", "console API token (default: $MOCKPIT_TOKEN, else random per run)")
 	runCmd.Flags().BoolVar(&runNoHistory, "no-history", false, "don't store requests in .mockpit/history.db")
 	rootCmd.AddCommand(runCmd)
 }

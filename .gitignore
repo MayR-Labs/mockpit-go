@@ -31,3 +31,6 @@ Thumbs.db
 
 # mockpit state (when testing locally)
 .mockpit/
+
+# console build tooling
+node_modules/

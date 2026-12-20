@@ -148,3 +148,30 @@ jobs:
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
           govulncheck ./...
+
+  console:
+    name: Console build is up to date
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The console is embedded from internal/console/dist, which is committed so
+      # `go install` works without Node. Rebuild it and fail if it differs.
+      # Uses the runner's preinstalled Node.
+      - name: Rebuild console
+        working-directory: internal/console/web
+        run: |
+          node --version
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Check dist matches the source
+        run: |
+          if ! git diff --exit-code -- internal/console/dist; then
+            echo "internal/console/dist is stale: run 'go generate ./internal/console' and commit it"
+            exit 1
+          fi

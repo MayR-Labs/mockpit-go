@@ -1,0 +1,285 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/MayR-Labs/mockpit-go/main/schema/mockpit.schema.json",
+  "title": "mockpit config",
+  "description": "A mockpit mock API (https://github.com/MayR-Labs/mockpit-go). Commit it and share it with your team: it is the single source of truth.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string", "description": "This schema's URL, for editor completion" },
+    "version": { "type": "integer", "minimum": 1, "maximum": 1, "description": "Format version" },
+    "include": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "More config files (glob patterns, relative to this file) whose routes, resources, templates and partials are added" },
+    "server": { "$ref": "#/definitions/server" },
+    "templates": {
+      "type": "object",
+      "description": "Named responses that routes reuse with \"use\"",
+      "additionalProperties": { "$ref": "#/definitions/response" }
+    },
+    "partials": {
+      "type": "object",
+      "description": "Named template snippets, used in any templated string as {{ template \"name\" . }}",
+      "additionalProperties": { "type": "string" }
+    },
+    "resources": { "type": "array", "items": { "$ref": "#/definitions/resource" } },
+    "routes": { "type": "array", "items": { "$ref": "#/definitions/route" } }
+  },
+  "definitions": {
+    "ms": { "type": "integer", "minimum": 0, "description": "Milliseconds" },
+    "rate": { "type": "number", "minimum": 0, "maximum": 1, "description": "Probability from 0 to 1" },
+    "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+    "strings": { "type": "array", "items": { "type": "string" } },
+    "path": { "type": "string", "pattern": "^/", "description": "Starts with /. Segments: literal, :param or {param}, * (one segment), ** (the rest, last only)" },
+    "schemaRef": {
+      "description": "A JSON Schema inline, or the path of a JSON Schema file in the data folder",
+      "oneOf": [ { "type": "object" }, { "type": "boolean" }, { "type": "string", "minLength": 1 } ]
+    },
+    "server": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "port": { "type": "integer", "minimum": 0, "maximum": 65535, "default": 4010 },
+        "host": { "type": "string", "default": "127.0.0.1", "description": "0.0.0.0 to listen on every interface (the console still only answers this machine)" },
+        "basePath": { "type": "string", "pattern": "^(/.*)?$", "description": "Prefix for every route and resource, e.g. /api/v1" },
+        "dataDir": { "type": "string", "default": "data", "description": "Folder for files, seeds and schemas, relative to the first config file" },
+        "maxBodyBytes": { "type": "integer", "minimum": 1, "default": 33554432, "description": "Largest request body accepted (413 above it)" },
+        "console": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "default": true },
+            "path": { "type": "string", "pattern": "^/__", "default": "/__console", "description": "Must start with /__ (reserved for mockpit)" }
+          }
+        },
+        "cors": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Cross-origin headers. On by default, allowing any origin.",
+          "properties": {
+            "enabled": { "type": "boolean", "default": true },
+            "origins": { "$ref": "#/definitions/strings", "description": "Allowed origins, or * (the default)" },
+            "methods": { "$ref": "#/definitions/strings" },
+            "headers": { "$ref": "#/definitions/strings", "description": "Allowed request headers (default: whatever the browser asks for)" },
+            "exposeHeaders": { "$ref": "#/definitions/strings" },
+            "credentials": { "type": "boolean" },
+            "maxAge": { "type": "integer", "minimum": 0, "description": "Seconds a preflight may be cached" }
+          }
+        },
+        "headers": { "$ref": "#/definitions/headers", "description": "Added to every response" },
+        "errors": { "$ref": "#/definitions/errors" },
+        "proxy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["target"],
+          "description": "Send requests that match no route or resource to a real API",
+          "properties": {
+            "target": { "type": "string", "pattern": "^https?://" },
+            "headers": { "$ref": "#/definitions/headers", "description": "Added to proxied requests" },
+            "timeout": { "$ref": "#/definitions/ms", "default": 30000 }
+          }
+        },
+        "history": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Request/response history, stored in .mockpit/history.db",
+          "properties": {
+            "enabled": { "type": "boolean", "default": true },
+            "maxBodyBytes": { "type": "integer", "minimum": 0, "default": 65536, "description": "Bodies are cut to this size" },
+            "keep": { "type": "integer", "minimum": 1, "default": 5000, "description": "Older entries are deleted" }
+          }
+        },
+        "delay": { "$ref": "#/definitions/ms" },
+        "jitter": { "$ref": "#/definitions/ms" },
+        "auth": { "$ref": "#/definitions/auth" },
+        "rateLimit": { "$ref": "#/definitions/rateLimit" },
+        "chaos": { "$ref": "#/definitions/chaos" }
+      }
+    },
+    "errors": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Shape of the error bodies mockpit writes (auth, validation, rate limit, chaos, not found)",
+      "properties": {
+        "format": { "enum": ["simple", "problem", "custom"], "default": "simple", "description": "simple: {error, message, details}; problem: RFC 9457 application/problem+json; custom: your template" },
+        "template": { "type": "string", "description": "For custom: a template given .status, .code, .message, .details (list of {location, field, message})" },
+        "contentType": { "type": "string" }
+      }
+    },
+    "auth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["none", "bearer", "apiKey", "basic", "jwt"], "description": "none turns off auth set higher up" },
+        "tokens": { "$ref": "#/definitions/strings", "description": "bearer: accepted tokens (empty: any token)" },
+        "header": { "type": "string", "description": "apiKey: header holding the key (default X-API-Key)" },
+        "query": { "type": "string", "description": "apiKey: query parameter that may hold the key instead" },
+        "keys": { "$ref": "#/definitions/strings", "description": "apiKey: accepted keys (empty: any key)" },
+        "users": { "$ref": "#/definitions/headers", "description": "basic: username to password (empty: any)" },
+        "realm": { "type": "string" },
+        "secret": { "type": "string", "description": "jwt: HS256 secret; when set, signatures are verified" },
+        "issuer": { "type": "string", "description": "jwt: required iss" },
+        "audience": { "type": "string", "description": "jwt: required aud" },
+        "claims": { "type": "object", "description": "jwt: required claim values (403 when they differ)" },
+        "scopes": { "$ref": "#/definitions/strings", "description": "jwt: required scopes from scope or scp (403 when missing)" },
+        "allowExpired": { "type": "boolean", "description": "jwt: accept tokens past exp" }
+      }
+    },
+    "rateLimit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["limit"],
+      "properties": {
+        "limit": { "type": "integer", "minimum": 1 },
+        "window": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?(ms|s|m|h)$", "default": "1m" },
+        "by": { "type": "string", "pattern": "^(ip|global|header:.+)$", "default": "ip" }
+      }
+    },
+    "chaos": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "force": { "enum": ["error", "timeout", "drop"], "description": "Always fail this way" },
+        "errorRate": { "$ref": "#/definitions/rate" },
+        "status": { "type": "integer", "minimum": 400, "maximum": 599, "default": 500 },
+        "timeoutRate": { "$ref": "#/definitions/rate" },
+        "timeout": { "$ref": "#/definitions/ms", "default": 30000, "description": "How long a timeout hangs before answering 504" },
+        "dropRate": { "$ref": "#/definitions/rate", "description": "Close the connection without answering" }
+      }
+    },
+    "matcher": {
+      "description": "A literal (equals), a list (one of), or an operator object",
+      "oneOf": [
+        { "type": ["string", "number", "boolean", "null"] },
+        { "type": "array" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "equals": {}, "not": {}, "contains": { "type": "string" }, "regex": { "type": "string" },
+            "startsWith": { "type": "string" }, "endsWith": { "type": "string" },
+            "exists": { "type": "boolean" }, "oneOf": { "type": "array" },
+            "gt": { "type": "number" }, "gte": { "type": "number" }, "lt": { "type": "number" }, "lte": { "type": "number" }
+          }
+        }
+      ]
+    },
+    "matchers": { "type": "object", "additionalProperties": { "$ref": "#/definitions/matcher" } },
+    "match": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "params": { "$ref": "#/definitions/matchers" },
+        "query": { "$ref": "#/definitions/matchers" },
+        "headers": { "$ref": "#/definitions/matchers" },
+        "cookies": { "$ref": "#/definitions/matchers" },
+        "body": { "$ref": "#/definitions/matchers", "description": "JSON body paths, such as user.email or items.0.id" },
+        "form": { "$ref": "#/definitions/matchers", "description": "Form fields (urlencoded or multipart)" },
+        "text": { "$ref": "#/definitions/matcher", "description": "The whole body as text" }
+      }
+    },
+    "cookie": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "value": { "type": "string" },
+        "path": { "type": "string" },
+        "domain": { "type": "string" },
+        "maxAge": { "type": "integer" },
+        "httpOnly": { "type": "boolean" },
+        "secure": { "type": "boolean" },
+        "sameSite": { "enum": ["lax", "strict", "none"] }
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Set at most one body: json, text, html, xml, body, base64 or file",
+      "properties": {
+        "name": { "type": "string" },
+        "use": { "type": "string", "description": "Start from this named template; fields here override it" },
+        "when": { "$ref": "#/definitions/match", "description": "Conditions for this response" },
+        "weight": { "type": "integer", "minimum": 1, "description": "For strategy random (default 1)" },
+        "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+        "headers": { "$ref": "#/definitions/headers" },
+        "cookies": { "type": "array", "items": { "$ref": "#/definitions/cookie" } },
+        "contentType": { "type": "string" },
+        "json": { "description": "A JSON body. Strings are templates; \"{{= expr }}\" inserts the result as raw JSON" },
+        "text": { "type": "string" },
+        "html": { "type": "string" },
+        "xml": { "type": "string" },
+        "body": { "type": "string", "description": "Any body; set contentType" },
+        "base64": { "type": "string", "description": "Binary body, base64-encoded" },
+        "file": { "type": "string", "description": "Serve a file from the data folder (supports Range requests)" },
+        "download": { "type": "boolean", "description": "Send the file as an attachment" },
+        "filename": { "type": "string", "description": "Attachment name (implies download)" },
+        "redirect": { "type": "string", "description": "Location to redirect to (status defaults to 302)" },
+        "delay": { "$ref": "#/definitions/ms" },
+        "noTemplate": { "type": "boolean", "description": "Send strings as written, without templating" }
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["json", "text"] }, { "required": ["json", "html"] }, { "required": ["json", "xml"] },
+          { "required": ["json", "body"] }, { "required": ["json", "file"] }, { "required": ["json", "base64"] },
+          { "required": ["text", "html"] }, { "required": ["text", "xml"] }, { "required": ["text", "body"] },
+          { "required": ["text", "file"] }, { "required": ["html", "xml"] }, { "required": ["html", "body"] },
+          { "required": ["html", "file"] }, { "required": ["xml", "body"] }, { "required": ["xml", "file"] },
+          { "required": ["body", "file"] }, { "required": ["base64", "file"] }, { "required": ["base64", "body"] }
+        ]
+      }
+    },
+    "validate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "body": { "$ref": "#/definitions/schemaRef" },
+        "query": { "$ref": "#/definitions/schemaRef" },
+        "headers": { "$ref": "#/definitions/schemaRef", "description": "Header names are lowercase" },
+        "status": { "type": "integer", "minimum": 400, "maximum": 499, "default": 422, "description": "Status for schema failures (malformed JSON is always 400)" }
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$" },
+        "description": { "type": "string" },
+        "disabled": { "type": "boolean" },
+        "method": { "type": "string", "pattern": "^(\\*|ANY|[A-Za-z]+)$", "default": "GET" },
+        "path": { "$ref": "#/definitions/path" },
+        "match": { "$ref": "#/definitions/match", "description": "The route only matches requests that meet these" },
+        "strategy": { "enum": ["first", "sequence", "random"], "default": "first", "description": "first: the first response whose conditions pass; sequence: each in turn; random: by weight" },
+        "validate": { "$ref": "#/definitions/validate" },
+        "responses": { "type": "array", "items": { "$ref": "#/definitions/response" } },
+        "delay": { "$ref": "#/definitions/ms" },
+        "jitter": { "$ref": "#/definitions/ms" },
+        "auth": { "$ref": "#/definitions/auth" },
+        "rateLimit": { "$ref": "#/definitions/rateLimit" },
+        "chaos": { "$ref": "#/definitions/chaos" }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "path"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$" },
+        "path": { "$ref": "#/definitions/path" },
+        "idField": { "type": "string", "default": "id" },
+        "idType": { "enum": ["int", "uuid"], "description": "How new ids are made (default: from the seed)" },
+        "seed": { "type": "array", "items": { "type": "object" } },
+        "seedFile": { "type": "string", "description": "A JSON array file in the data folder" },
+        "envelope": { "type": "boolean", "description": "List as {data, meta} instead of a bare array" },
+        "disabled": { "type": "boolean" },
+        "delay": { "$ref": "#/definitions/ms" },
+        "jitter": { "$ref": "#/definitions/ms" },
+        "auth": { "$ref": "#/definitions/auth" },
+        "rateLimit": { "$ref": "#/definitions/rateLimit" },
+        "chaos": { "$ref": "#/definitions/chaos" }
+      }
+    }
+  }
+}

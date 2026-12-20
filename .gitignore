@@ -1,0 +1,33 @@
+# Binaries
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+/mockpit
+/bin/
+/build/
+/dist/
+
+# Go
+vendor/
+go.work
+coverage.out
+coverage.txt
+*.coverprofile
+
+# Temporary files
+*.tmp
+*.log
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# mockpit state (when testing locally)
+.mockpit/

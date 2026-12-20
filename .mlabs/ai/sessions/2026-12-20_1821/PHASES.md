@@ -7,7 +7,7 @@ Started 2026-12-20 18:21. Reference for standards: `deployer-go` (read only).
 | 1 | Config + full mock engine + basic CLI | repo files (LICENSE, .gitignore, workflows, install.sh), config load/merge/save (JSON + YAML, order-preserving), JSON Schema, route matching, every request body and response type, response selection, templates/partials/templating/fake data, controls (delay, jitter, chaos, auth, validation, rate limit, error formats), CRUD resources, proxy, CORS; commands `init`, `run` (basic), `validate`, `routes`, `export` | done |
 | 2 | Run loop: history, hot reload, logging | SQLite history in `.mockpit/`, hot reload by polling, `.gitignore` offer | done |
 | 3 | Console | Vite + Preact console embedded with go:embed (built files committed), token-protected API: file editing that writes back in the file's format, server settings, history browser | done |
-| 4 | Import, record, doctor, docs | `import openapi`, `record --target`, `doctor`, README, docs/commands.md, docs/config.md, CHANGELOG, copilot instructions | pending |
+| 4 | Import, record, doctor, docs | `import openapi`, `record --target`, `doctor`, README, docs/commands.md, docs/config.md, CHANGELOG, copilot instructions | done |
 
 Plan change (phase 1): the original phases 1 and 2 (core engine, then controls/resources/proxy) were merged, because controls, resources and the proxy hook into request dispatch; splitting them would have meant writing stubs only to replace them.
 
@@ -42,3 +42,27 @@ Plan change (phase 1): the original phases 1 and 2 (core engine, then controls/r
 - UI (Preact + htm, no JSX build plugin; 41 KB): routes table in matching order, route editor (form or raw JSON; responses with body type, status, headers, when, cookies, use/weight; controls as JSON with hints; curl line), templates & partials, resources (edit, reset data, open), server settings, history with filters, live refresh, paging and request/response detail.
 - Verified: console API tests (auth, rebinding/CSRF guards, stale hash, schema and semantic rejection, edit served without restart, YAML kept block-style, history excludes console calls, resource reset); in the browser: edited the health route's body and status, saved, and curl got the new 202 response immediately; history list/detail, resources and server pages render.
 - Open: UI is checked in Chromium (built-in browser) only; no automated UI tests.
+
+### Phase 4: import, record, doctor, docs (done)
+
+- `mockpit import openapi <spec>` (`internal/openapi`): OpenAPI 3.x and Swagger 2.0, JSON or YAML. One route per operation (id from `operationId`), lowest 2xx as the default response, other documented responses behind `Prefer: code=<status>`, bodies from `example`/`examples` or generated from the schema (`$ref`, `allOf`, first `oneOf`/`anyOf`, formats, nullable). Required query/header params and request bodies become `validate`; security schemes become `auth`; base path from the first server. Unsupported parts are reported as warnings.
+- `mockpit record --target <url>` (`internal/record`): reverse proxy that stands in for the target base URL and saves each response as a route (JSON compacted, text marked `noTemplate` when it contains `{{`, binary as base64; a few useful headers kept; bodies over 4 MiB skipped). Same method/path/query updates the route. File saved after each response, comments kept.
+- `mockpit doctor [--offline]`: load/compile, `$schema`, data folder, shadowed routes, port, history database, `.gitignore`, proxy target. Exits 1 only for problems that stop `run`.
+- Docs: README (quick start, console, security), docs/commands.md (every command, flags, console API, environment), docs/config.md (full config reference), CHANGELOG.md, .github/copilot-instructions.md.
+- Verified: `gofmt`, `go vet`, `go test -race ./...` pass; built binary smoke test: imported a small spec, validate/routes/doctor, `run` served 401 without a token, the generated body with one, the 404 example with `Prefer: code=404`; `record` against that server wrote a route and the log names the saved path.
+
+## Summary
+
+**Done:** all four phases. mockpit serves mocks from JSON/YAML with matching, every response type, templating, controls, resources, proxy, hot reload, SQLite history and the embedded console; plus `init`, `validate`, `routes`, `export`, `import openapi`, `record` and `doctor`, with docs and tests.
+
+**Deferred:**
+- No GitHub repository created and nothing pushed (not asked). The build and release workflows have therefore never run.
+- No automated UI tests for the console; it is covered by API tests and a manual browser check.
+- YAML anchors and aliases are expanded when a file is saved from the console or by `record`.
+- A host or port change in the config needs a restart (`run` warns).
+- OpenAPI import ignores cookie parameters and callbacks/webhooks, and generates sample values instead of templates that echo path parameters.
+
+**Needs user testing:**
+- The console in Firefox and Safari (only Chromium was checked).
+- `install.sh` and the release workflow once the repository exists on GitHub.
+- `record` against a real API (tested against local servers only).

@@ -23,8 +23,9 @@ export class ApiError extends Error {
   }
 }
 
-// The console is served at <consolePath>/; the API lives under it
-const base = location.pathname.replace(/\/[^/]*$/, '') + '/api'
+// The console is served at <consolePath>/; the API lives under it. Under
+// `npm run dev` the page is at / and Vite proxies /__console/api.
+const base = import.meta.env.DEV ? '/__console/api' : location.pathname.replace(/\/[^/]*$/, '') + '/api'
 
 export async function api(path, opts = {}) {
   const res = await fetch(base + path, {

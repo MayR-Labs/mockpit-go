@@ -1,0 +1,204 @@
+# 🛬 mockpit
+
+**mockpit** is a local mock API server you configure with one JSON or YAML file. Commit the file and everyone on the team runs the same mock API: routes, responses, fake data, auth, validation, errors and stateful collections. A console in the browser edits the file for you and shows every request that came in.
+
+```bash
+mockpit init      # write a starter mockpit.yaml and data/ folder
+mockpit run       # serve the API at localhost:4010 and the console at /__console
+```
+
+```yaml
+# mockpit.yaml (commit it)
+server:
+  port: 4010
+  basePath: /api
+resources:
+  - name: todos            # GET/POST /api/todos, GET/PUT/PATCH/DELETE /api/todos/:id
+    path: /todos
+    seed: [{ id: 1, title: Try mockpit, done: false }]
+routes:
+  - id: get-user
+    path: /users/:id
+    responses:
+      - when: { params: { id: "0" } }
+        status: 404
+        json: { error: not_found }
+      - json:
+          id: "{{= .params.id }}"
+          name: "{{ name }}"
+          email: "{{ email }}"
+```
+
+---
+
+## ✨ Why mockpit?
+
+- **📄 The file is the source of truth.** Mocks live in `mockpit.yaml` or `mockpit.json`, in your repo, reviewed like code. Nothing is locked in one person's app storage. The console writes back to the same file, in its own format, keeping YAML comments.
+- **🔁 Hot reload.** Edit the file (or a seed or schema file it uses) and the next request gets the change. A broken edit is reported in the terminal and the last good config keeps serving.
+- **🎯 Real matching.** Method and path (`:id`, `{id}`, `*`, `**`), plus conditions on query, headers, cookies, JSON body fields, form fields and raw text. Several responses per route, picked by condition, in sequence or by weighted chance.
+- **📨 Every body type.** Accepts JSON, form-urlencoded, multipart with file uploads, text, XML and raw bytes. Answers with JSON, text, HTML, XML, any content type, base64 binary, files from `data/` (downloads with `Content-Disposition` and `Range` support), redirects, cookies and empty responses.
+- **🧩 Templates.** Named responses, partials, request values (`{{ .params.id }}`, `{{ .body.email }}`) and fake data (`{{ uuid }}`, `{{ name }}`, `{{ date "-7d" }}`, `{{ lorem 5 }}`).
+- **🌪️ Realistic failure.** Delay and jitter, forced or random 5xx, timeouts and dropped connections. Bearer, API key, basic and JWT auth with proper 401/403 bodies. JSON Schema request validation with 400/422 bodies in your API's error format. Rate limits with 429 and `Retry-After`.
+- **🗃️ Stateful resources.** A seeded collection gets full CRUD with filters, sorting and pagination, kept in memory and reset on restart or on demand.
+- **🔀 Proxy and record.** Send unmatched requests to the real API, or record a real API's answers into routes. Start from an OpenAPI spec with `mockpit import openapi`.
+- **📦 One static binary.** Pure Go (SQLite included, no cgo); the console is built ahead of time and embedded, so you never need Node.
+
+---
+
+## 📋 Table of Contents
+
+- [Quick Start](#-quick-start)
+- [Installation](#-installation)
+- [How It Works](#-how-it-works)
+- [The Console](#-the-console)
+- [Commands](#-commands)
+- [Security](#-security)
+- [Development](#-development)
+
+---
+
+## 🚀 Quick Start
+
+```bash
+mkdir my-mock && cd my-mock
+mockpit init --yes
+mockpit run
+```
+
+```
+✅ mockpit v0.1.0 serving 16 endpoint(s)
+   Mock API  http://localhost:4010/api
+   Console   http://localhost:4010/__console/#token=3f9c…
+   History   .mockpit/history.db
+```
+
+Then, in another terminal:
+
+```bash
+curl localhost:4010/api/users/7                    # templated JSON with fake data
+curl localhost:4010/api/users/0                    # the 404 response (a condition on :id)
+curl -X POST localhost:4010/api/login -H 'Content-Type: application/json' \
+     -d '{"email":"ada@example.com","password":"wrong"}'   # 422 from JSON Schema validation
+curl localhost:4010/api/me                         # 401: needs a bearer token
+curl localhost:4010/api/me -H 'Authorization: Bearer dev'
+curl -X POST localhost:4010/api/todos -H 'Content-Type: application/json' -d '{"title":"Ship it"}'
+curl 'localhost:4010/api/todos?done=false&_sort=-id'
+curl -O -J localhost:4010/api/reports/monthly.csv  # a file download
+```
+
+Every request is logged in the terminal and stored in the history. Open the console link to browse it, or to edit a route: it is saved to `mockpit.yaml` and served at once.
+
+Already have an API description or a real API? Start from it instead:
+
+```bash
+mockpit import openapi openapi.yaml               # one route per operation
+mockpit record --target https://api.example.com   # proxy it and save what it answers
+```
+
+---
+
+## 🔧 Installation
+
+```bash
+curl -sSL https://raw.githubusercontent.com/MayR-Labs/mockpit-go/main/install.sh | bash
+```
+
+The script detects your OS and CPU, downloads the latest release, verifies its SHA-256 checksum and installs it to `/usr/local/bin`. Set `INSTALL_DIR` to install somewhere else. Binaries are also on the [Releases](https://github.com/MayR-Labs/mockpit-go/releases) page, with build provenance you can check:
+
+```bash
+gh attestation verify mockpit-darwin-arm64 --repo MayR-Labs/mockpit-go
+```
+
+Or with Go 1.26+ (no Node needed, the console is embedded):
+
+```bash
+go install github.com/MayR-Labs/mockpit-go@latest   # installs as mockpit-go; rename it if you like
+```
+
+Or build from source:
+
+```bash
+git clone https://github.com/MayR-Labs/mockpit-go && cd mockpit-go
+go build -o mockpit . && sudo mv mockpit /usr/local/bin/
+```
+
+---
+
+## 🧠 How It Works
+
+| What | Where | Committed? |
+| :-- | :-- | :-- |
+| Routes, responses, templates, partials, resources, server settings | `mockpit.yaml` / `mockpit.json`, plus any files it `include`s | ✅ yes |
+| Files the config uses: downloads, seed data, JSON Schemas | `data/` (or `server.dataDir`) | ✅ yes |
+| Request/response history | `.mockpit/history.db` (SQLite) | ❌ `.mockpit/` ignores itself |
+| Resource data created by clients | memory: reset on restart or from the console | ❌ |
+
+A request is answered by the first match, in this order:
+
+1. **Routes**, in file order. A route matches when its method, path and `match` conditions fit and at least one of its responses' `when` conditions passes; otherwise matching moves on to the next route.
+2. **Resources** (`GET/POST /todos`, `GET/PUT/PATCH/DELETE /todos/:id`).
+3. **The proxy**, when `server.proxy` is set; otherwise a 404 in your error format.
+
+Before a route's response is written, its controls run in this order: delay and jitter, chaos, rate limit, auth, request validation. A route's control replaces the server's; `auth: { type: none }` makes one route public.
+
+The full config reference, with every field and template helper, is in [docs/config.md](docs/config.md). The JSON Schema is [schema/mockpit.schema.json](schema/mockpit.schema.json): new files carry a `$schema` key so editors complete and check them.
+
+---
+
+## 🖥️ The Console
+
+`mockpit run` serves the console at `/__console` (change it with `server.console.path`; every path under `/__` is reserved for mockpit).
+
+- **Routes**: the table in matching order, and an editor for each route (form or raw JSON): responses with their body, status, headers, conditions and cookies, plus the route's controls.
+- **Templates**, **Resources** (edit, reset the data, open the endpoint) and **Server** settings.
+- **History**: every request with filters (method, status such as `4xx`, path, route), live refresh, and the full request and response.
+
+Saving checks the edit against the schema and compiles the whole config first; nothing invalid is written. If the file changed on disk since the page loaded, the save is refused rather than overwriting it.
+
+---
+
+## 📖 Commands
+
+| Command | What it does |
+| :-- | :-- |
+| `mockpit init` | Write a starter config (`--json` for JSON, `--yes` for defaults) and `data/` |
+| `mockpit run [file...]` | Serve the mocks and the console, hot-reload, log and store history |
+| `mockpit validate [file...]` | Check the files against the schema and compile every route |
+| `mockpit routes [file...]` | Table of endpoints in matching order (`--json`) |
+| `mockpit export [file...]` | Merge the files into one (`--format json\|yaml\|min-json`) |
+| `mockpit import openapi <spec>` | Create a config from OpenAPI 3 or Swagger 2 |
+| `mockpit record --target <url>` | Proxy a real API and save its answers as routes |
+| `mockpit doctor [file...]` | Check the config, data folder, shadowed routes, port, history and proxy |
+
+Full reference: [docs/commands.md](docs/commands.md).
+
+---
+
+## 🔐 Security
+
+- mockpit listens on `127.0.0.1` by default. With `server.host: 0.0.0.0` the mock API is reachable from your network, but the console still only answers requests from this machine.
+- The console's API needs the token printed by `mockpit run` (random each run; fix it with `--token` or `MOCKPIT_TOKEN`). The link carries it after `#`, so it never reaches server logs. The API also refuses requests whose `Host` isn't a loopback name (DNS rebinding) or whose `Origin` is another site.
+- File responses can't leave the data folder: paths are opened with `os.Root`, so `../` and symlinks out of it fail.
+- Recorded routes and history hold whatever the real API or your clients sent. History stays in `.mockpit/`, which is never committed; review recorded files before committing them.
+
+---
+
+## 🛠️ Development
+
+```bash
+go build ./...
+go test -race ./...
+gofmt -l . && go vet ./...
+```
+
+The console source is in `internal/console/web` (Preact + htm, built with Vite). After changing it, rebuild the embedded files and commit them:
+
+```bash
+go generate ./internal/console
+```
+
+For a live dev loop, run `mockpit run` on port 4010 and `npm run dev` in `internal/console/web`: Vite proxies the API. See [.github/copilot-instructions.md](.github/copilot-instructions.md) for the architecture and rules.
+
+---
+
+MIT © [MayR Labs](https://mlabs.ng)

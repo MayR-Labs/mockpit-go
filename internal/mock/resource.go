@@ -40,7 +40,7 @@ func (e *Engine) newResource(ref config.ResourceRef) (*resource, error) {
 	}
 	raw := []byte(c.Seed)
 	if c.SeedFile != "" {
-		data, err := readData(e.dataDir, c.SeedFile)
+		data, err := e.readData(c.SeedFile)
 		if err != nil {
 			return nil, fmt.Errorf("seedFile: %w", err)
 		}

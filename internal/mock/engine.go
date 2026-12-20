@@ -32,7 +32,12 @@ type Engine struct {
 	global    *controls
 	proxy     http.Handler
 	maxBody   int64
+	deps      []string
 }
+
+// Deps lists the data files the engine read while compiling (seed files,
+// schemas), so a watcher can reload when they change
+func (e *Engine) Deps() []string { return e.deps }
 
 type route struct {
 	label     string

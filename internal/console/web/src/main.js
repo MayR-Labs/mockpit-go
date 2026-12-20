@@ -422,7 +422,7 @@ function ServerView({ ctx }) {
       <${Field} label="Port" hint="restart to apply"><${Num} value=${srv.port} placeholder="4010" onInput=${(v) => set('port', v)} /><//>
       <${Field} label="Host" hint="restart to apply"><${Text} value=${srv.host} placeholder="127.0.0.1" onInput=${(v) => set('host', v)} /><//>
       <${Field} label="Base path"><${Text} value=${srv.basePath} placeholder="/api" onInput=${(v) => set('basePath', v)} mono /><//>
-      <${Field} label="Data folder"><${Text} value=${srv.dataDir} placeholder="data" onInput=${(v) => set('dataDir', v)} mono /><//>
+      <${Field} label="Data folder"><${Text} value=${srv.dataDir} placeholder=".mockpit/data" onInput=${(v) => set('dataDir', v)} mono /><//>
       <${Field} label="Delay ms"><${Num} value=${srv.delay} onInput=${(v) => set('delay', v)} /><//>
       <${Field} label="Jitter ms"><${Num} value=${srv.jitter} onInput=${(v) => set('jitter', v)} /><//>
     </div>

@@ -98,7 +98,7 @@ func TestLoadIncludesAndChecks(t *testing.T) {
 	if len(set.Docs) != 2 || len(set.Routes) != 2 || set.Routes[1].Doc != 1 || set.Server.Port != 5000 {
 		t.Fatalf("unexpected merge: docs=%d routes=%d", len(set.Docs), len(set.Routes))
 	}
-	if set.DataDir() != filepath.Join(dir, "data") {
+	if set.DataDir() != filepath.Join(dir, ".mockpit", "data") {
 		t.Fatalf("data dir %s", set.DataDir())
 	}
 

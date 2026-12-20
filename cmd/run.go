@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -41,8 +40,8 @@ reloads it without a restart. A broken edit is reported and the last good
 config keeps serving. Stateful resources keep their data across reloads unless
 their definition changed.
 
-Requests and responses are stored in .mockpit/history.db (SQLite) next to the
-first file, which ignores itself in git; see them in the console.
+Requests and responses are stored in .mockpit/db.sqlite next to the first
+file; .mockpit/.gitignore keeps it out of git. See them in the console.
 
 The console (default /__console) edits routes, responses, templates,
 resources and server settings, writing back to the files in their own format,
@@ -55,11 +54,6 @@ it, e.g. for scripts that reset resources).`,
 			return err
 		}
 		defer srv.Close()
-		if srv.History != nil {
-			if err := offerGitignoreOnce(srv.Set().Dir, srv.Set().StateDir()); err != nil {
-				warn("%v", err)
-			}
-		}
 		token := runToken
 		if token == "" {
 			token = os.Getenv("MOCKPIT_TOKEN")
@@ -88,7 +82,7 @@ it, e.g. for scripts that reset resources).`,
 			plain("   Console   %s", utils.Colorize(utils.ColorCyan, base+set.ConsolePath()+"/#token="+url.PathEscape(token)))
 		}
 		if srv.History != nil {
-			plain("   History   %s", utils.Colorize(utils.ColorGray, filepath.Join(srv.Set().StateDir(), "history.db")))
+			plain("   History   %s", utils.Colorize(utils.ColorGray, srv.Set().HistoryPath()))
 		}
 		plain("")
 
@@ -138,24 +132,12 @@ func displayAddr(a net.Addr) string {
 	return net.JoinHostPort(host, strconv.Itoa(tcp.Port))
 }
 
-// offerGitignoreOnce asks (once per project) to list .mockpit/ in .gitignore
-func offerGitignoreOnce(dir, stateDir string) error {
-	marker := filepath.Join(stateDir, "gitignore-asked")
-	if utils.FileExists(marker) || !canPrompt() {
-		return nil
-	}
-	if err := offerGitignore(dir); err != nil {
-		return err
-	}
-	return os.WriteFile(marker, nil, 0o644)
-}
-
 func init() {
 	runCmd.Flags().IntVarP(&runPort, "port", "p", 0, "port (overrides server.port; 0 picks a free one)")
 	runCmd.Flags().StringVar(&runHost, "host", "", "host to listen on (overrides server.host)")
 	runCmd.Flags().BoolVarP(&runQuiet, "quiet", "q", false, "don't log requests")
 	runCmd.Flags().BoolVar(&runNoWatch, "no-watch", false, "don't reload when the files change")
 	runCmd.Flags().StringVar(&runToken, "token", "", "console API token (default: $MOCKPIT_TOKEN, else random per run)")
-	runCmd.Flags().BoolVar(&runNoHistory, "no-history", false, "don't store requests in .mockpit/history.db")
+	runCmd.Flags().BoolVar(&runNoHistory, "no-history", false, "don't store requests in .mockpit/db.sqlite")
 	rootCmd.AddCommand(runCmd)
 }

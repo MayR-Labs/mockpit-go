@@ -5,6 +5,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -65,7 +66,7 @@ func New(opts Options) (*Server, error) {
 		if set.Server.History != nil {
 			keep = set.Server.History.Keep
 		}
-		st, err := history.Open(filepath.Join(dir, "history.db"), keep)
+		st, err := history.Open(set.HistoryPath(), keep)
 		if err != nil {
 			return nil, err
 		}
@@ -77,17 +78,34 @@ func New(opts Options) (*Server, error) {
 	return s, nil
 }
 
-// EnsureStateDir creates .mockpit/ with a .gitignore that ignores everything
-// in it, so the folder never gets committed even without a root .gitignore
+// StateGitignore is .mockpit/.gitignore: the history database stays local,
+// everything else in .mockpit/ (the data folder) is committed
+const StateGitignore = "# mockpit: the request history database is local. Commit everything else here.\n" +
+	config.HistoryFile + "\n" + config.HistoryFile + "-*\n"
+
+// v0.1.0 kept the database as history.db and ignored the whole folder
+const oldStateGitignore = "# mockpit's local state (request history). Never commit it.\n*\n"
+
+// EnsureStateDir creates .mockpit/ with its .gitignore, and moves a v0.1.0
+// state folder to the current layout
 func EnsureStateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	gi := filepath.Join(dir, ".gitignore")
-	if utils.FileExists(gi) {
-		return nil
+	if old, err := os.ReadFile(gi); err == nil && string(old) != oldStateGitignore {
+		return nil // the user's own, or already current
 	}
-	return utils.WriteFileAtomic(gi, []byte("# mockpit's local state (request history). Never commit it.\n*\n"), 0o644)
+	db := filepath.Join(dir, config.HistoryFile)
+	if !utils.FileExists(db) && utils.FileExists(filepath.Join(dir, "history.db")) {
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			if err := os.Rename(filepath.Join(dir, "history.db"+suffix), db+suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	_ = os.Remove(filepath.Join(dir, "gitignore-asked"))
+	return utils.WriteFileAtomic(gi, []byte(StateGitignore), 0o644)
 }
 
 // Close flushes and closes the history store

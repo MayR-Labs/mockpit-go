@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -52,7 +51,11 @@ something would stop "mockpit run" from working.`,
 		d.ok("Compiles: %d endpoint(s), %d template(s), %d partial(s)", len(e.Routes()), len(set.Templates), len(set.Partials))
 
 		if st, err := os.Stat(set.DataDir()); err != nil || !st.IsDir() {
-			d.warn("data folder %s doesn't exist (needed for file responses, seedFile and schema files)", set.DataDir())
+			if old := filepath.Join(set.Dir, "data"); (set.Server == nil || set.Server.DataDir == "") && utils.FileExists(old) {
+				d.warn("data folder %s/ doesn't exist, but %s/ does: move it into %s/, or set server.dataDir: data", set.DataDir(), old, config.StateDirName)
+			} else {
+				d.warn("data folder %s doesn't exist (needed for file responses, seedFile and schema files)", set.DataDir())
+			}
 		} else {
 			d.ok("Data folder %s", set.DataDir())
 		}
@@ -72,7 +75,7 @@ something would stop "mockpit run" from working.`,
 		}
 
 		if set.Server.HistoryEnabled() {
-			p := filepath.Join(set.StateDir(), "history.db")
+			p := set.HistoryPath()
 			if utils.FileExists(p) {
 				if st, err := history.Open(p, 0); err != nil {
 					d.fail("history database %s: %v (delete it to start over)", p, err)
@@ -81,13 +84,10 @@ something would stop "mockpit run" from working.`,
 					d.ok("History database %s", p)
 				}
 			}
-			gi, err := os.ReadFile(filepath.Join(set.Dir, ".gitignore"))
-			switch {
-			case errors.Is(err, os.ErrNotExist):
-			case utils.Gitignores(gi, ".mockpit"):
-				d.ok(".mockpit/ is in .gitignore")
-			default:
-				d.warn(".mockpit/ isn't in .gitignore (it ignores itself, but listing it is clearer)")
+		}
+		if gi, err := os.ReadFile(filepath.Join(set.Dir, ".gitignore")); err == nil && utils.Gitignores(gi, config.StateDirName) {
+			if strings.HasPrefix(set.DataDir()+string(filepath.Separator), set.StateDir()+string(filepath.Separator)) {
+				d.warn("%s/ is in .gitignore, so %s won't be committed: remove that line (%s/.gitignore already keeps the history database out)", config.StateDirName, set.DataDir(), config.StateDirName)
 			}
 		}
 

@@ -17,7 +17,7 @@ func engine(t *testing.T, yaml string, files ...string) *Engine {
 	t.Helper()
 	dir := t.TempDir()
 	for i := 0; i+1 < len(files); i += 2 {
-		p := filepath.Join(dir, "data", files[i])
+		p := filepath.Join(dir, ".mockpit", "data", files[i])
 		_ = os.MkdirAll(filepath.Dir(p), 0o755)
 		if err := os.WriteFile(p, []byte(files[i+1]), 0o644); err != nil {
 			t.Fatal(err)

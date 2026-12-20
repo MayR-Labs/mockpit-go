@@ -104,28 +104,6 @@ func FileExists(path string) bool {
 	return err == nil
 }
 
-// EnsureGitignored appends entry to dir/.gitignore if the file exists and
-// doesn't list it yet. It reports whether it changed the file.
-func EnsureGitignored(dir, entry, comment string) (bool, error) {
-	p := filepath.Join(dir, ".gitignore")
-	data, err := os.ReadFile(p)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if Gitignores(data, entry) {
-		return false, nil
-	}
-	s := string(data)
-	if s != "" && !strings.HasSuffix(s, "\n") {
-		s += "\n"
-	}
-	s += "\n# " + comment + "\n" + entry + "/\n"
-	return true, WriteFileAtomic(p, []byte(s), 0o644)
-}
-
 // Gitignores reports whether .gitignore content lists entry (with or without slashes)
 func Gitignores(data []byte, entry string) bool {
 	for _, line := range strings.Split(string(data), "\n") {

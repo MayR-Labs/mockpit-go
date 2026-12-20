@@ -1,5 +1,5 @@
 // Package history stores requests and responses in SQLite (pure Go, no cgo)
-// under .mockpit/history.db. It is a log, not configuration: the config file
+// under .mockpit/db.sqlite. It is a log, not configuration: the config file
 // stays the single source of truth.
 package history
 

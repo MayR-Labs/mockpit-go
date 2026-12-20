@@ -23,7 +23,7 @@ var rootCmd = &cobra.Command{
 	Long: `mockpit serves a mock API from mockpit.yaml (or mockpit.json), with an
 admin console beside it.
 
-  mockpit init         write a starter mockpit.yaml and data/ folder
+  mockpit init         write a starter mockpit.yaml and .mockpit/data/ folder
   mockpit run          serve the mocks at localhost:4010 and the console at /__console
 
 The config file is the single source of truth: commit it and your team gets

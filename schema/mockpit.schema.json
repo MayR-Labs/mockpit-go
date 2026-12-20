@@ -40,7 +40,7 @@
         "port": { "type": "integer", "minimum": 0, "maximum": 65535, "default": 4010 },
         "host": { "type": "string", "default": "127.0.0.1", "description": "0.0.0.0 to listen on every interface (the console still only answers this machine)" },
         "basePath": { "type": "string", "pattern": "^(/.*)?$", "description": "Prefix for every route and resource, e.g. /api/v1" },
-        "dataDir": { "type": "string", "default": "data", "description": "Folder for files, seeds and schemas, relative to the first config file" },
+        "dataDir": { "type": "string", "default": ".mockpit/data", "description": "Folder for files, seeds and schemas, relative to the first config file" },
         "maxBodyBytes": { "type": "integer", "minimum": 1, "default": 33554432, "description": "Largest request body accepted (413 above it)" },
         "console": {
           "type": "object",
@@ -80,7 +80,7 @@
         "history": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Request/response history, stored in .mockpit/history.db",
+          "description": "Request/response history, stored in .mockpit/db.sqlite",
           "properties": {
             "enabled": { "type": "boolean", "default": true },
             "maxBodyBytes": { "type": "integer", "minimum": 0, "default": 65536, "description": "Bodies are cut to this size" },

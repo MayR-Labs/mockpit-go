@@ -6,7 +6,8 @@ mockpit is a Go CLI that serves a mock API from `mockpit.yaml` or `mockpit.json`
 That file (plus the files it `include`s) is the single source of truth: it is
 committed and shared by a team. `mockpit run` serves the mocks at
 `localhost:<port>/` and an admin console at `localhost:<port>/__console`. SQLite
-holds only request history, in the gitignored `.mockpit/` folder. See README.md
+holds only request history. Everything except the config lives in `.mockpit/`
+next to it: `data/` (committed) and `db.sqlite` (ignored by `.mockpit/.gitignore`). See README.md
 and docs/.
 
 ## Architecture
@@ -16,7 +17,7 @@ mockpit-go/
 ├── cmd/                 # Cobra commands only: parse flags, prompt, call internal/, print
 │   ├── root.go          # root command, --non-interactive, CI → non-interactive
 │   ├── init.go          # starter config and data files
-│   ├── run.go           # serve, watch, token, .gitignore offer
+│   ├── run.go           # serve, watch, token
 │   ├── validate.go      # validate; load() shared by other commands
 │   ├── routes.go        # endpoint table
 │   ├── export.go        # merged config as json, yaml or min-json
@@ -35,7 +36,7 @@ mockpit-go/
 │   ├── console/         # console JSON API + embedded UI (dist/ built from web/)
 │   ├── openapi/         # OpenAPI 3 / Swagger 2 → config
 │   ├── record/          # reverse proxy that writes routes
-│   └── utils/           # colors, atomic writes, .gitignore helpers
+│   └── utils/           # colors, atomic writes, .gitignore check
 ├── schema/              # mockpit.schema.json (embedded, used by validate)
 └── main.go
 ```
@@ -44,6 +45,9 @@ mockpit-go/
 
 - The config file is the source of truth. Never store routes, templates or
   resources in SQLite; history is the only thing there.
+- Only the config file sits in the project folder; everything else mockpit
+  writes goes in `.mockpit/`. Its `.gitignore` lists only the database, since
+  `.mockpit/data/` is committed.
 - A config change must be added in three places: `internal/config/types.go`,
   `schema/mockpit.schema.json`, and docs/config.md. Strict decoding rejects
   unknown fields, so a field missing from the types breaks loading.

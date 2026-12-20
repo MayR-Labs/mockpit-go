@@ -153,7 +153,7 @@
       <${Y} label="Port" hint="restart to apply"><${Z} value=${n.port} placeholder="4010" onInput=${e=>o(`port`,e)} /><//>
       <${Y} label="Host" hint="restart to apply"><${X} value=${n.host} placeholder="127.0.0.1" onInput=${e=>o(`host`,e)} /><//>
       <${Y} label="Base path"><${X} value=${n.basePath} placeholder="/api" onInput=${e=>o(`basePath`,e)} mono /><//>
-      <${Y} label="Data folder"><${X} value=${n.dataDir} placeholder="data" onInput=${e=>o(`dataDir`,e)} mono /><//>
+      <${Y} label="Data folder"><${X} value=${n.dataDir} placeholder=".mockpit/data" onInput=${e=>o(`dataDir`,e)} mono /><//>
       <${Y} label="Delay ms"><${Z} value=${n.delay} onInput=${e=>o(`delay`,e)} /><//>
       <${Y} label="Jitter ms"><${Z} value=${n.jitter} onInput=${e=>o(`jitter`,e)} /><//>
     </div>

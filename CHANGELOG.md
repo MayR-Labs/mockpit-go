@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Everything except the config lives in `.mockpit/`.** The data folder
+  default is now `.mockpit/data/` (was `data/`) and the history database is
+  `.mockpit/db.sqlite` (was `.mockpit/history.db`). `.mockpit/.gitignore`
+  ignores only the database, so commit the folder. To keep using `data/`, set
+  `server.dataDir: data`.
+- `run` and `init` no longer offer to add `.mockpit/` to your `.gitignore`;
+  `doctor` warns when it is listed there, since that hides the data folder.
+- A v0.1.0 `.mockpit/` is moved to the new layout on the first run: the
+  database is renamed and its `.gitignore` rewritten.
+
+### Fixed
+
+- The console link works with any `--token`, not only hex ones.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added

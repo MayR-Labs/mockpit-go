@@ -30,8 +30,8 @@ Contents:
 ## Files
 
 - **Several files.** Name them on the command line (`mockpit run base.yaml users.yaml`) or list glob patterns in `include` (relative to the file that includes them). Routes and resources are added in load order; templates and partials share one namespace, so a name may be defined once. Only one file may have a `server` section.
-- **The data folder** (`server.dataDir`, default `data/` next to the first file) holds files served by `file` responses, `seedFile`s and JSON Schema files. Paths in the config are relative to it and can't leave it.
-- **`.mockpit/`** next to the first file holds the request history. It contains its own `.gitignore`, so it is never committed.
+- **Next to the config, everything mockpit uses lives in `.mockpit/`.** Commit the folder: `.mockpit/.gitignore` keeps only the history database (`db.sqlite`) out of git. Don't list `.mockpit/` in your own `.gitignore`, or the data folder won't be committed.
+- **The data folder** (`server.dataDir`, default `.mockpit/data/`) holds files served by `file` responses, `seedFile`s and JSON Schema files. Paths in the config are relative to it and can't leave it.
 - **Saving from the console** rewrites the file in its own format: JSON with two-space indents, or block YAML with multi-line strings as `|` blocks. YAML comments stay attached to the keys and list items they were on (list items are matched by `id` or `name`, else by position). Anchors and aliases are expanded.
 
 ## server
@@ -41,7 +41,7 @@ Contents:
 | `port` | `4010` | Port. `run --port` overrides it. |
 | `host` | `127.0.0.1` | `0.0.0.0` listens on every interface; the console still only answers this machine. |
 | `basePath` | none | Prefix for every route and resource, e.g. `/api/v1`. |
-| `dataDir` | `data` | The data folder. |
+| `dataDir` | `.mockpit/data` | The data folder, relative to the first file. |
 | `maxBodyBytes` | 32 MiB | Larger request bodies get 413. |
 | `headers` | none | Headers added to every response. |
 | `cors` | on, any origin | `enabled`, `origins` (`["*"]` or a list), `methods`, `headers` (default: what the browser asks for), `exposeHeaders`, `credentials`, `maxAge` (seconds, default 600). Preflights get 204. |

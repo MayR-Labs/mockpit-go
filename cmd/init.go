@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/MayR-Labs/mockpit-go/internal/config"
+	"github.com/MayR-Labs/mockpit-go/internal/server"
 	"github.com/MayR-Labs/mockpit-go/internal/utils"
 )
 
@@ -22,10 +23,11 @@ var (
 
 var initCmd = &cobra.Command{
 	Use:   "init",
-	Short: "Write a starter mockpit.yaml (or mockpit.json) and data/ folder",
+	Short: "Write a starter mockpit.yaml (or mockpit.json) and .mockpit/data/ folder",
 	Long: `Writes a commented starter config with example routes (templating, conditions,
 validation, auth, sequences, uploads, file downloads, redirects) and a todos
-resource with full CRUD, plus a data/ folder with the files they use.
+resource with full CRUD, plus a .mockpit/data/ folder with the files they use.
+Commit both; .mockpit/.gitignore keeps the request history database out of git.
 
 Asks for the format, port and base path unless --yes is given or there is no
 terminal (CI), in which case the defaults are used.`,
@@ -94,32 +96,14 @@ terminal (CI), in which case the defaults are used.`,
 				return err
 			}
 		}
-		success("Wrote example files in %s/", config.DefaultDataDir)
-		if err := offerGitignore("."); err != nil {
-			warn("%v", err)
+		if err := server.EnsureStateDir(config.StateDirName); err != nil {
+			return err
 		}
+		success("Wrote example files in %s/", config.DefaultDataDir)
 		plain("")
 		plain("Next: %s", utils.Colorize(utils.ColorCyan, "mockpit run"))
 		return nil
 	},
-}
-
-// offerGitignore offers to list .mockpit/ in .gitignore. .mockpit/ ignores
-// itself anyway (it holds its own .gitignore), so this is only tidiness.
-func offerGitignore(dir string) error {
-	data, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
-	if err != nil || utils.Gitignores(data, ".mockpit") {
-		return nil
-	}
-	ok, err := confirmDefault("Add .mockpit/ (request history) to .gitignore?", true)
-	if err != nil || !ok {
-		return err
-	}
-	if _, err := utils.EnsureGitignored(dir, ".mockpit", "mockpit request history"); err != nil {
-		return err
-	}
-	success("Added .mockpit/ to .gitignore")
-	return nil
 }
 
 func init() {

@@ -10,11 +10,13 @@ Commands that take `[file...]` read the named config files, or else `mockpit.yam
 
 ### `mockpit init`
 
-Writes a starter config in the current folder and example files in `data/`: `todos.json` (a resource seed), `report.csv` (a download) and `schemas/login.json` (a request schema). Existing data files are left alone; an existing config makes `init` fail.
+Writes a starter config in the current folder and example files in `.mockpit/data/`: `todos.json` (a resource seed), `report.csv` (a download) and `schemas/login.json` (a request schema). Existing data files are left alone; an existing config makes `init` fail.
 
 The starter shows the main features, each on its own route: templated JSON with fake data, a condition on a path parameter with a named template, a list built from a partial, JSON Schema validation, bearer auth, a sequence, file uploads, a file download, XML with a query value, and a redirect.
 
-Asks for the format, port and base path, then offers to add `.mockpit/` to an existing `.gitignore`.
+Also writes `.mockpit/.gitignore`, which keeps the history database out of git; commit everything else, `.mockpit/data/` included.
+
+Asks for the format, port and base path.
 
 | Flag | Default | |
 | :-- | :-- | :-- |
@@ -70,7 +72,7 @@ Serves the mock API and the console, and logs each request:
 ```
 
 - **Hot reload.** The config files, the files their `include` patterns match (new matches count), and the seed and schema files they use are checked every 500 ms. A change is loaded without a restart; an invalid one is reported and the last good config keeps serving. Resource data survives a reload while the resource's definition and seed are unchanged. Host and port changes need a restart.
-- **History.** Requests and responses (bodies cut to `server.history.maxBodyBytes`) go to `.mockpit/history.db` next to the first file, keeping the newest `server.history.keep`. `.mockpit/` holds its own `.gitignore`; the first run in a project also offers to add `.mockpit/` to an existing `.gitignore`.
+- **History.** Requests and responses (bodies cut to `server.history.maxBodyBytes`) go to `.mockpit/db.sqlite` next to the first file, keeping the newest `server.history.keep`. `.mockpit/.gitignore` keeps the database out of git. A v0.1.0 `.mockpit/` (with `history.db` and a `.gitignore` that ignored everything) is moved to this layout on the first run.
 - **Console.** Printed as a link with the run's token: `http://localhost:4010/__console/#token=…`. See the README's console section.
 
 | Flag | Default | |
@@ -114,7 +116,7 @@ Prints the endpoints in matching order: routes, then each resource's six endpoin
 
 ### `mockpit doctor [file...]`
 
-Checks, in order: the files load and compile; each has a `$schema` key; the data folder exists; no route is hidden behind an earlier route with the same method and path shape that always answers; the port is free; the history database opens; `.mockpit/` is in `.gitignore`; the proxy target answers a `HEAD` (skip with `--offline`). Exits 1 when the config doesn't load or compile, or the history database is broken.
+Checks, in order: the files load and compile; each has a `$schema` key; the data folder exists (and points out a `data/` folder left from v0.1.0); no route is hidden behind an earlier route with the same method and path shape that always answers; the port is free; the history database opens; `.mockpit/` isn't in your `.gitignore` (that would keep the data folder out of git); the proxy target answers a `HEAD` (skip with `--offline`). Exits 1 when the config doesn't load or compile, or the history database is broken.
 
 ## Exporting
 

@@ -198,8 +198,18 @@ func (s *Set) DataDir() string {
 	return filepath.Join(s.Dir, d)
 }
 
-// StateDir returns the .mockpit folder (history database, run state)
-func (s *Set) StateDir() string { return filepath.Join(s.Dir, ".mockpit") }
+// StateDirName is the folder next to the config that holds everything else
+// mockpit uses: the data folder (committed) and the history database (not)
+const StateDirName = ".mockpit"
+
+// HistoryFile is the history database's name inside the state folder
+const HistoryFile = "db.sqlite"
+
+// StateDir returns the .mockpit folder
+func (s *Set) StateDir() string { return filepath.Join(s.Dir, StateDirName) }
+
+// HistoryPath returns the history database's path
+func (s *Set) HistoryPath() string { return filepath.Join(s.StateDir(), HistoryFile) }
 
 // ReadDoc reads and decodes one file
 func ReadDoc(path string) (*Doc, error) {

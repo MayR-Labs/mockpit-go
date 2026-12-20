@@ -34,7 +34,7 @@ func TestInitThenValidateAndExport(t *testing.T) {
 		if err := run(t, dir, args...); err != nil {
 			t.Fatal(err)
 		}
-		for _, f := range []string{name, "data/todos.json", "data/report.csv", "data/schemas/login.json"} {
+		for _, f := range []string{name, ".mockpit/data/todos.json", ".mockpit/data/report.csv", ".mockpit/data/schemas/login.json", ".mockpit/.gitignore"} {
 			if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 				t.Fatalf("missing %s", f)
 			}

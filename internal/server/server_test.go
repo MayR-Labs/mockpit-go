@@ -47,8 +47,8 @@ func TestReloadHistoryAndReserved(t *testing.T) {
 		replace(cfg, content, time.Now().Add(time.Duration(time.Now().UnixNano()%1000+1)*time.Millisecond))
 	}
 	write("routes:\n  - { path: /a, responses: [{ text: one }] }\nresources:\n  - { name: s, path: /s, seedFile: seed.json }\n")
-	_ = os.MkdirAll(filepath.Join(dir, "data"), 0o755)
-	seed := filepath.Join(dir, "data", "seed.json")
+	_ = os.MkdirAll(filepath.Join(dir, ".mockpit", "data"), 0o755)
+	seed := filepath.Join(dir, ".mockpit", "data", "seed.json")
 	_ = os.WriteFile(seed, []byte(`[{"id":1}]`), 0o644)
 
 	s, err := New(Options{Paths: []string{cfg}})
@@ -113,10 +113,10 @@ func TestReloadHistoryAndReserved(t *testing.T) {
 	if err := s.Close(); err != nil { // flushes history
 		t.Fatal(err)
 	}
-	if gi, err := os.ReadFile(filepath.Join(dir, ".mockpit", ".gitignore")); err != nil || !strings.Contains(string(gi), "*") {
+	if gi, err := os.ReadFile(filepath.Join(dir, ".mockpit", ".gitignore")); err != nil || string(gi) != StateGitignore {
 		t.Fatalf(".mockpit/.gitignore: %v %q", err, gi)
 	}
-	st, err := history.Open(filepath.Join(dir, ".mockpit", "history.db"), 0)
+	st, err := history.Open(filepath.Join(dir, ".mockpit", "db.sqlite"), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,5 +128,35 @@ func TestReloadHistoryAndReserved(t *testing.T) {
 	e, _ := st.Get(list[0].ID)
 	if e.ReqBodyText != `{"hello":"world"}` || !strings.Contains(e.ResBodyText, "not_found") || e.ReqHeaders.Get("Content-Type") != "application/json" {
 		t.Fatalf("entry %+v", e)
+	}
+}
+
+func TestStateDirMigratesV010(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), ".mockpit")
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(oldStateGitignore), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "history.db"), []byte("db"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "history.db-wal"), []byte("wal"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "gitignore-asked"), nil, 0o644)
+	if err := EnsureStateDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if gi, _ := os.ReadFile(filepath.Join(dir, ".gitignore")); string(gi) != StateGitignore {
+		t.Fatalf(".gitignore not updated: %q", gi)
+	}
+	for name, want := range map[string]bool{"db.sqlite": true, "db.sqlite-wal": true, "history.db": false, "gitignore-asked": false} {
+		if _, err := os.Stat(filepath.Join(dir, name)); (err == nil) != want {
+			t.Errorf("%s exists=%v, want %v", name, err == nil, want)
+		}
+	}
+
+	// a .gitignore the user wrote is left alone
+	custom := "db.sqlite*\nscratch/\n"
+	_ = os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(custom), 0o644)
+	if err := EnsureStateDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if gi, _ := os.ReadFile(filepath.Join(dir, ".gitignore")); string(gi) != custom {
+		t.Fatalf("custom .gitignore changed: %q", gi)
 	}
 }

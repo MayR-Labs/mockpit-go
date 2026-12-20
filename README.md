@@ -5,7 +5,7 @@
 **mockpit** is a local mock API server you configure with one JSON or YAML file. Commit the file and everyone on the team runs the same mock API: routes, responses, fake data, auth, validation, errors and stateful collections. A console in the browser edits the file for you and shows every request that came in.
 
 ```bash
-mockpit init      # write a starter mockpit.yaml and data/ folder
+mockpit init      # write a starter mockpit.yaml and .mockpit/data/ folder
 mockpit run       # serve the API at localhost:4010 and the console at /__console
 ```
 
@@ -38,7 +38,7 @@ routes:
 - **📄 The file is the source of truth.** Mocks live in `mockpit.yaml` or `mockpit.json`, in your repo, reviewed like code. Nothing is locked in one person's app storage. The console writes back to the same file, in its own format, keeping YAML comments.
 - **🔁 Hot reload.** Edit the file (or a seed or schema file it uses) and the next request gets the change. A broken edit is reported in the terminal and the last good config keeps serving.
 - **🎯 Real matching.** Method and path (`:id`, `{id}`, `*`, `**`), plus conditions on query, headers, cookies, JSON body fields, form fields and raw text. Several responses per route, picked by condition, in sequence or by weighted chance.
-- **📨 Every body type.** Accepts JSON, form-urlencoded, multipart with file uploads, text, XML and raw bytes. Answers with JSON, text, HTML, XML, any content type, base64 binary, files from `data/` (downloads with `Content-Disposition` and `Range` support), redirects, cookies and empty responses.
+- **📨 Every body type.** Accepts JSON, form-urlencoded, multipart with file uploads, text, XML and raw bytes. Answers with JSON, text, HTML, XML, any content type, base64 binary, files from `.mockpit/data/` (downloads with `Content-Disposition` and `Range` support), redirects, cookies and empty responses.
 - **🧩 Templates.** Named responses, partials, request values (`{{ .params.id }}`, `{{ .body.email }}`) and fake data (`{{ uuid }}`, `{{ name }}`, `{{ date "-7d" }}`, `{{ lorem 5 }}`).
 - **🌪️ Realistic failure.** Delay and jitter, forced or random 5xx, timeouts and dropped connections. Bearer, API key, basic and JWT auth with proper 401/403 bodies. JSON Schema request validation with 400/422 bodies in your API's error format. Rate limits with 429 and `Retry-After`.
 - **🗃️ Stateful resources.** A seeded collection gets full CRUD with filters, sorting and pagination, kept in memory and reset on restart or on demand.
@@ -71,7 +71,7 @@ mockpit run
 ✅ mockpit v0.1.0 serving 16 endpoint(s)
    Mock API  http://localhost:4010/api
    Console   http://localhost:4010/__console/#token=3f9c…
-   History   .mockpit/history.db
+   History   .mockpit/db.sqlite
 ```
 
 Then, in another terminal:
@@ -131,8 +131,8 @@ go build -o mockpit . && sudo mv mockpit /usr/local/bin/
 | What | Where | Committed? |
 | :-- | :-- | :-- |
 | Routes, responses, templates, partials, resources, server settings | `mockpit.yaml` / `mockpit.json`, plus any files it `include`s | ✅ yes |
-| Files the config uses: downloads, seed data, JSON Schemas | `data/` (or `server.dataDir`) | ✅ yes |
-| Request/response history | `.mockpit/history.db` (SQLite) | ❌ `.mockpit/` ignores itself |
+| Files the config uses: downloads, seed data, JSON Schemas | `.mockpit/data/` (or `server.dataDir`) | ✅ yes |
+| Request/response history | `.mockpit/db.sqlite` | ❌ `.mockpit/.gitignore` keeps it out |
 | Resource data created by clients | memory: reset on restart or from the console | ❌ |
 
 A request is answered by the first match, in this order:
@@ -163,7 +163,7 @@ Saving checks the edit against the schema and compiles the whole config first; n
 
 | Command | What it does |
 | :-- | :-- |
-| `mockpit init` | Write a starter config (`--json` for JSON, `--yes` for defaults) and `data/` |
+| `mockpit init` | Write a starter config (`--json` for JSON, `--yes` for defaults) and `.mockpit/data/` |
 | `mockpit run [file...]` | Serve the mocks and the console, hot-reload, log and store history |
 | `mockpit validate [file...]` | Check the files against the schema and compile every route |
 | `mockpit routes [file...]` | Table of endpoints in matching order (`--json`) |
@@ -181,7 +181,7 @@ Full reference: [docs/commands.md](docs/commands.md).
 - mockpit listens on `127.0.0.1` by default. With `server.host: 0.0.0.0` the mock API is reachable from your network, but the console still only answers requests from this machine.
 - The console's API needs the token printed by `mockpit run` (random each run; fix it with `--token` or `MOCKPIT_TOKEN`). The link carries it after `#`, so it never reaches server logs. The API also refuses requests whose `Host` isn't a loopback name (DNS rebinding) or whose `Origin` is another site.
 - File responses can't leave the data folder: paths are opened with `os.Root`, so `../` and symlinks out of it fail.
-- Recorded routes and history hold whatever the real API or your clients sent. History stays in `.mockpit/`, which is never committed; review recorded files before committing them.
+- Recorded routes and history hold whatever the real API or your clients sent. History stays in `.mockpit/db.sqlite`, which `.mockpit/.gitignore` keeps out of git; review recorded files before committing them.
 
 ---
 

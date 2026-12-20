@@ -210,7 +210,7 @@ const (
 	DefaultPort        = 4010
 	DefaultHost        = "127.0.0.1"
 	DefaultConsolePath = "/__console"
-	DefaultDataDir     = "data"
+	DefaultDataDir     = ".mockpit/data"
 	ReservedPrefix     = "/__"
 )
 

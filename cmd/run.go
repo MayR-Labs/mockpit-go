@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -84,7 +85,7 @@ it, e.g. for scripts that reset resources).`,
 		success("mockpit %s serving %d endpoint(s)", Version, len(srv.Engine().Routes()))
 		plain("   Mock API  %s", utils.Colorize(utils.ColorCyan, base+srv.Set().Server.BasePath))
 		if set := srv.Set().Server; set.ConsoleEnabled() {
-			plain("   Console   %s", utils.Colorize(utils.ColorCyan, base+set.ConsolePath()+"/#token="+token))
+			plain("   Console   %s", utils.Colorize(utils.ColorCyan, base+set.ConsolePath()+"/#token="+url.PathEscape(token)))
 		}
 		if srv.History != nil {
 			plain("   History   %s", utils.Colorize(utils.ColorGray, filepath.Join(srv.Set().StateDir(), "history.db")))

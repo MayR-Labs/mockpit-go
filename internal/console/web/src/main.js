@@ -9,6 +9,17 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', '*'
 const BODY_TYPES = ['json', 'text', 'html', 'xml', 'body', 'base64', 'file', 'redirect', 'none']
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)))
 
+// The brand mark: an instrument gauge (mock + cockpit). Same as docs/assets/logo.svg.
+const Mark = () => html`<svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+  <rect width="32" height="32" rx="8" fill="#FF5B1F" />
+  <path d="M9.64 23.36A9 9 0 1 1 22.36 23.36" fill="none" stroke="#17120E" stroke-width="2.6" stroke-linecap="round" />
+  <path d="M16 17 20.6 11.6" stroke="#17120E" stroke-width="2.6" stroke-linecap="round" />
+  <circle cx="16" cy="17" r="2.4" fill="#17120E" />
+</svg>`
+
+// A route path with its parameters (:id, {id}, *, **) picked out.
+const PathText = ({ p = '' }) => p.split(/(:[A-Za-z0-9_]+|\{[^}]+\}|\*\*?)/).map((part, i) => (i % 2 ? html`<span class="param">${part}</span>` : part))
+
 // ---------- small helpers ----------
 
 function useHash() {
@@ -147,7 +158,7 @@ function RoutesView({ ctx }) {
       <tbody>
         ${shown.map(({ d, r, i }) => html`<tr class=${r.disabled ? 'off' : ''} onClick=${() => go(`#/routes/${d.index}/${i}`)}>
           <td><span class=${'method m-' + (r.method || 'GET').toUpperCase().replace('*', 'ANY')}>${(r.method || 'GET').toUpperCase()}</span></td>
-          <td class="mono">${ctx.info.basePath}${r.path}</td>
+          <td class="mono">${ctx.info.basePath && ctx.info.basePath !== '/' && html`<span class="muted">${ctx.info.basePath}</span>`}<${PathText} p=${r.path} /></td>
           <td>${r.id || ''}${r.description && html` <small class="muted">${r.description}</small>`}</td>
           <td>${(r.responses || []).length}${r.strategy && r.strategy !== 'first' ? html` <small class="muted">${r.strategy}</small>` : ''}</td>
           <td>${controlsOf(r).map((t) => html`<span class="tag">${t}</span>`)}</td>
@@ -266,7 +277,7 @@ function RouteEditor({ ctx, fileIndex, idx }) {
     ${mode === 'json'
       ? html`<${JsonField} value=${route} rows=${30} allowEmpty=${false} onValid=${validity('json')} onChange=${setRoute} />`
       : html`
-        <div class="grid">
+        <div class="grid route-grid">
           <${Field} label="Method"><${Select} value=${(route.method || 'GET').toUpperCase()} options=${METHODS} onChange=${(v) => set('method', v)} /><//>
           <${Field} label="Path" hint=":id, {id}, *, **"><${Text} value=${route.path} onInput=${(v) => set('path', v)} mono /><//>
           <${Field} label="ID"><${Text} value=${route.id} onInput=${(v) => set('id', v)} mono /><//>
@@ -274,8 +285,8 @@ function RouteEditor({ ctx, fileIndex, idx }) {
           <${Field} label="Delay ms"><${Num} value=${route.delay} onInput=${(v) => set('delay', v)} /><//>
           <${Field} label="Jitter ms"><${Num} value=${route.jitter} onInput=${(v) => set('jitter', v)} /><//>
         </div>
-        <div class="grid">
-          <${Field} label="Description" wide><${Text} value=${route.description} onInput=${(v) => set('description', v)} /><//>
+        <div class="grid desc-grid">
+          <${Field} label="Description"><${Text} value=${route.description} onInput=${(v) => set('description', v)} /><//>
           <label class="check"><input type="checkbox" checked=${!!route.disabled} onChange=${(e) => set('disabled', e.target.checked)} /> Disabled</label>
         </div>
         <h3>Responses <small class="muted">${route.strategy === 'sequence' ? 'served in turn' : route.strategy === 'random' ? 'picked at random by weight' : 'the first whose conditions pass'}</small></h3>
@@ -473,12 +484,12 @@ function HistoryView({ ctx, id }) {
       <table class="list">
         <thead><tr><th>Time</th><th>Method</th><th>Path</th><th>Status</th><th>Served by</th><th>ms</th></tr></thead>
         <tbody>${rows.map((r) => html`<tr class=${String(r.id) === id ? 'sel' : ''} onClick=${() => go('#/history/' + r.id)}>
-          <td class="muted">${new Date(r.time).toLocaleTimeString()}</td>
+          <td class="muted mono">${new Date(r.time).toLocaleTimeString()}</td>
           <td><span class=${'method m-' + r.method}>${r.method}</span></td>
           <td class="mono">${r.path}${r.query ? '?' + r.query : ''}</td>
           <td><span class=${'status s' + String(r.status)[0]}>${r.status}</span></td>
-          <td>${r.route || r.kind}${r.response ? html` <small class="muted">› ${r.response}</small>` : ''}</td>
-          <td class="muted">${r.durationMs.toFixed(1)}</td>
+          <td class="nowrap">${r.route || r.kind}${r.response ? html` <small class="muted">› ${r.response}</small>` : ''}</td>
+          <td class="muted mono">${r.durationMs.toFixed(1)}</td>
         </tr>`)}</tbody>
       </table>
       ${!rows.length && html`<p class="empty">No requests yet. Call the mock API at <code>${ctx.mockURL}</code>.</p>`}
@@ -517,11 +528,15 @@ function HistoryDetail({ ctx, id }) {
 
 function TokenScreen({ onToken }) {
   const [t, setT] = useState('')
-  return html`<div class="center"><div class="card narrow">
-    <h2>mockpit console</h2>
-    <p>Open the console link that <code>mockpit run</code> printed in your terminal, or paste its token here.</p>
-    <input class="mono" placeholder="token" value=${t} onInput=${(e) => setT(e.target.value)} />
-    <div class="actions"><button onClick=${() => { setToken(t); onToken() }}>Open</button></div>
+  const open = (e) => { e.preventDefault(); if (t.trim()) { setToken(t); onToken() } }
+  return html`<div class="center"><div class="lock">
+    <${Mark} />
+    <h1>mockpit console</h1>
+    <p>Open the console link that <code>mockpit run</code> printed in your terminal, or paste its token.</p>
+    <form onSubmit=${open}>
+      <input class="mono" placeholder="token" autofocus value=${t} onInput=${(e) => setT(e.target.value)} />
+      <button type="submit">Open</button>
+    </form>
   </div></div>`
 }
 
@@ -555,7 +570,7 @@ function App() {
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(''), 2500); return () => clearTimeout(t) } }, [toast])
 
   if (!token) return html`<${TokenScreen} onToken=${() => setTok(takeToken())} />`
-  if (!info) return html`<div class="center">${error ? html`<p class="err">${error}</p>` : html`<p class="muted">Loading…</p>`}</div>`
+  if (!info) return html`<div class="center"><div class="lock"><${Mark} />${error ? html`<p class="err">${error}</p>` : html`<p class="muted">Connecting…</p>`}</div></div>`
 
   const ctx = {
     info, docs, busy, call, toast: setToast,
@@ -579,12 +594,14 @@ function App() {
   const nav = [['routes', 'Routes'], ['templates', 'Templates'], ['resources', 'Resources'], ['server', 'Server'], ['history', 'History']]
   return html`<div class="app">
     <header>
-      <a class="logo" href="#/routes"><span>m</span>mockpit</a>
+      <a class="brand" href="#/routes"><${Mark} />mockpit</a>
       <nav>${nav.map(([k, label]) => html`<a class=${view === k ? 'on' : ''} href=${'#/' + k}>${label}</a>`)}</nav>
       <span class="spacer"></span>
-      <a class="mono muted" href=${ctx.mockURL || '/'} target="_blank" rel="noopener">${ctx.mockURL || '/'}</a>
-      <span class="muted">${info.endpoints.length} endpoints · ${docs.map((d) => d.name).join(', ')} · v${info.version.replace(/^v/, '')}</span>
-      <button class="ghost small" title="Reload files" onClick=${loadAll}>↻</button>
+      <div class="status-line">
+        <span class="meta">${info.endpoints.length} endpoints · ${docs.map((d) => d.name).join(', ')} · v${info.version.replace(/^v/, '')}</span>
+        <a class="live" href=${ctx.mockURL || '/'} target="_blank" rel="noopener" title="Serving the mock API here"><i class="dot"></i>${ctx.mockURL || '/'}</a>
+        <button class="ghost icon" title="Reload files" aria-label="Reload files" onClick=${loadAll}>↻</button>
+      </div>
     </header>
     ${error && html`<div class="banner err" onClick=${() => setError('')}><pre>${error}</pre><span>✕</span></div>`}
     ${toast && html`<div class="toast">${toast}</div>`}

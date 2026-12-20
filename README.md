@@ -1,4 +1,6 @@
-# 🛬 mockpit
+<p align="center"><img src="docs/assets/logo.svg" width="72" height="72" alt="mockpit logo"></p>
+
+# mockpit
 
 **mockpit** is a local mock API server you configure with one JSON or YAML file. Commit the file and everyone on the team runs the same mock API: routes, responses, fake data, auth, validation, errors and stateful collections. A console in the browser edits the file for you and shows every request that came in.
 

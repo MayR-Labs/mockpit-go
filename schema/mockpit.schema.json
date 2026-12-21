@@ -283,6 +283,13 @@
         ]
       }
     },
+    "fieldRules": {
+      "oneOf": [
+        { "type": "string", "examples": ["required|string|min:3|max:60"] },
+        { "type": "array", "items": { "oneOf": [{ "type": "string" }, { "type": "object" }] }, "description": "Rules one per item; an item may be an object such as {any_of: [email, uuid]}" },
+        { "type": "object", "description": "Each key is a rule (type, required, nullable, min, max, in, regex, any_of…); rules adds more" }
+      ]
+    },
     "validate": {
       "type": "object",
       "additionalProperties": false,
@@ -292,14 +299,8 @@
         "headers": { "$ref": "#/definitions/schemaRef", "description": "Header names are lowercase" },
         "rules": {
           "type": "object",
-          "description": "Laravel-style rules per field, checked against the query and body merged (body wins). Field names are dot paths; * matches every list item.",
-          "additionalProperties": {
-            "oneOf": [
-              { "type": "string", "examples": ["required|string|min:3|max:60"] },
-              { "type": "array", "items": { "type": "string" } },
-              { "type": "object", "description": "Each key is a rule (type, required, nullable, min, max, in, regex…); rules adds more" }
-            ]
-          }
+          "description": "Rules per field, checked against the query, body and uploaded files merged (body wins). Field names are dot paths; * matches every list item. See docs/rules.md for every rule.",
+          "additionalProperties": { "$ref": "#/definitions/fieldRules" }
         },
         "messages": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Custom messages keyed field.rule or rule; :attribute, :min, :max, :values… are replaced" },
         "status": { "type": "integer", "minimum": 400, "maximum": 499, "default": 422, "description": "Status for schema and rule failures (malformed JSON is always 400)" }

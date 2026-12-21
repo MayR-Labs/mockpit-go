@@ -358,3 +358,27 @@ func (n *jnode) write(b *bytes.Buffer, data map[string]any) error {
 	}
 	return nil
 }
+
+// Preview renders a template against a sample request (GET /users/42?page=2
+// with a small JSON body), for editors to show what a snippet gives
+func Preview(s string) (string, error) {
+	s = strings.Replace(s, "{{=", "{{", 1)
+	t, err := template.New("preview").Funcs(funcs).Option("missingkey=zero").Parse(s)
+	if err != nil {
+		return "", err
+	}
+	req := &Request{
+		Method: "POST", Path: "/users/42", Params: map[string]string{"id": "42"},
+		Query:   map[string][]string{"page": {"2"}},
+		Headers: map[string][]string{"X-Request-Id": {"req-7f3a"}, "Content-Type": {"application/json"}},
+		Cookies: map[string]string{"session": "abc123"}, ContentType: "application/json", Kind: BodyJSON,
+		JSON:     map[string]any{"name": "Ada Lovelace", "email": "ada@example.com", "tags": []any{"admin", "beta"}},
+		Raw:      []byte(`{"name":"Ada Lovelace","email":"ada@example.com","tags":["admin","beta"]}`),
+		RemoteIP: "203.0.113.7",
+	}
+	var b bytes.Buffer
+	if err := t.Execute(&b, req.data()); err != nil {
+		return "", err
+	}
+	return strings.ReplaceAll(b.String(), "<no value>", ""), nil
+}

@@ -25,8 +25,10 @@ import (
 	"time"
 
 	"github.com/MayR-Labs/mockpit-go/internal/config"
+	"github.com/MayR-Labs/mockpit-go/internal/fake"
 	"github.com/MayR-Labs/mockpit-go/internal/history"
 	"github.com/MayR-Labs/mockpit-go/internal/mock"
+	"github.com/MayR-Labs/mockpit-go/internal/rules"
 	"github.com/MayR-Labs/mockpit-go/internal/server"
 	"github.com/MayR-Labs/mockpit-go/internal/utils"
 )
@@ -158,6 +160,28 @@ func (c *Console) api(w http.ResponseWriter, r *http.Request, p, user string) {
 		default:
 			fail(w, http.StatusMethodNotAllowed, "method_not_allowed", r.Method+" is not allowed")
 		}
+	case p == "/catalog" && r.Method == http.MethodGet:
+		// what the editors offer: validation rules and fake data, with examples
+		writeJSON(w, http.StatusOK, map[string]any{
+			"rules": rules.Catalog, "ruleGroups": rules.Groups,
+			"fake": fake.Catalog(), "fakeGroups": fake.KindGroups,
+		})
+	case p == "/try" && r.Method == http.MethodPost:
+		c.try(w, r)
+	case p == "/preview" && r.Method == http.MethodPost:
+		var in struct {
+			Template string `json:"template"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
+			fail(w, http.StatusBadRequest, "bad_request", "send {template}")
+			return
+		}
+		out, err := mock.Preview(in.Template)
+		if err != nil {
+			fail(w, http.StatusUnprocessableEntity, "invalid_template", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"output": out})
 	case p == "/data" && r.Method == http.MethodGet:
 		c.listData(w)
 	case p == "/data" && r.Method == http.MethodPut:

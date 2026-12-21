@@ -286,7 +286,7 @@ validate:
   headers:
     type: object
     required: [x-tenant]            # header names in lowercase
-  rules:                            # Laravel-style rules, see below
+  rules:                            # field rules, see below
     email: required|email
   status: 422                       # for schema and rule failures (default 422)
 ```
@@ -300,7 +300,7 @@ Schemas are JSON Schema 2020-12, with `format` checked (`email`, `date-time`, `u
 
 #### Rules
 
-`rules` checks fields with [Laravel's validation rules](https://laravel.com/docs/validation#available-validation-rules), for people who'd rather not write JSON Schema. They run on the query string and the body merged (the body wins), like Laravel's `$request->validate()`. Each field takes a pipe string, a list (use one when a regex holds a `|`), or an object where each key is a rule:
+`rules` checks fields one by one with short rules, for when a JSON Schema is more than you need. They run on the query string and the body merged (the body wins), including uploaded files. Each field takes a pipe string, a list (use one when a regex holds a `|`), or an object where each key is a rule:
 
 ```yaml
 validate:
@@ -308,37 +308,29 @@ validate:
     name:
       type: string                  # the type is a rule too
       required: true
-      min: 12
-      max: 60
-    email: required|email|max:120
+      between: [2, 60]
+    email: required|email|unique:users
     age: integer|between:18,99      # "17" in a query string counts as a number
     role: { in: [admin, editor] }
-    items: required|array|min:1
-    items.*.sku: required|distinct  # dot paths; * is every item
-    items.*.qty: required|integer|gte:1
+    items.*.qty: required|integer|gte:1   # dot paths; * is every item
+    book_id: required|exists:books        # an item of the books resource
+    avatar: image|max:2048                # an upload, at most 2 MB
     code: ["regex:/^[A-Z]{3}|[0-9]{4}$/"]
-    password: required|min:8|confirmed   # needs password_confirmation
+    contact:
+      required: true
+      any_of: [email, "integer|min:1"]    # passes if one alternative does
   messages:
     email.required: We need your email   # field.rule, or just rule
     min: ":attribute is too short (:min)"
 ```
 
-Rules other than the `required…`, `present`, `filled`, `accepted…`, `declined…`, `prohibited…` and `missing…` families are skipped for fields that are missing or empty, as in Laravel; `nullable` also skips them for `null`, `sometimes` skips every rule when the field is missing, and `bail` stops at a field's first failure. `size`, `min`, `max`, `between`, `gt`… compare characters for strings, items for lists, and the value for numbers (or for strings when the field has `integer`, `numeric` or `decimal`).
+There are over a hundred rules: presence (`required`, `required_if`, `missing_with`, `prohibits`…), types, sizes, text and formats (`email`, `url`, `uuid`, `timezone`…), allowed values, lists, other fields (`same`, `confirmed`), dates, files (`image`, `mimes`, `dimensions`…), resources (`exists`, `unique`) and behaviour (`nullable`, `sometimes`, `bail`). [rules.md](rules.md) lists them all, with what each argument means and how messages work. In the console, *Validate requests → Field rules* edits them with a grouped rule picker and an input made for each rule's arguments.
 
-| Kind | Rules |
-| :-- | :-- |
-| Presence | `required`, `required_if:field,value…`, `required_unless`, `required_with:a,b`, `required_with_all`, `required_without`, `required_without_all`, `required_if_accepted`, `present`, `filled`, `missing`, `missing_if`, `prohibited`, `prohibited_if`, `prohibited_unless`, `accepted`, `accepted_if`, `declined`, `declined_if`, `nullable`, `sometimes`, `bail` |
-| Types | `string`, `integer` (`integer:strict`), `numeric` (`numeric:strict`), `boolean` (`boolean:strict`), `array` (`array:key1,key2` limits the keys), `list`, `json` |
-| Sizes | `size`, `min`, `max`, `between`, `gt`, `gte`, `lt`, `lte` (a number or another field), `digits`, `digits_between`, `min_digits`, `max_digits`, `decimal:min,max`, `multiple_of` |
-| Strings | `email`, `url` (`url:https`), `uuid`, `ulid`, `ip`, `ipv4`, `ipv6`, `mac_address`, `hex_color`, `timezone`, `alpha`, `alpha_num`, `alpha_dash`, `ascii`, `lowercase`, `uppercase`, `starts_with`, `ends_with`, `doesnt_start_with`, `doesnt_end_with`, `regex:/…/i`, `not_regex` |
-| Lists and fields | `in`, `not_in`, `in_array:other.*`, `distinct` (`distinct:ignore_case`), `same`, `different`, `confirmed` |
-| Dates | `date`, `date_format:Y-m-d` (PHP or Go layout), `before`, `before_or_equal`, `after`, `after_or_equal`, `date_equals` (a date, `today`, `tomorrow`, `yesterday`, `now`, or another field) |
-
-Rules that need a real database (`exists`, `unique`) and file rules aren't supported. Failures use Laravel's English messages and the usual error body, with `location` `query` or `body`:
+Failures use the usual error body, with `location` `query` or `body`:
 
 ```json
 {"error": "validation_failed", "message": "The request is invalid",
- "details": [{"location": "body", "field": "name", "message": "The name field must be at least 12 characters."}]}
+ "details": [{"location": "body", "field": "name", "message": "The name field must be at least 2 characters."}]}
 ```
 
 ### rateLimit
@@ -428,7 +420,7 @@ Then the console answers any machine and asks for a username and password. While
 
 ## API docs
 
-mockpit serves OpenAPI 3 documentation of the mock at `/__docs` (the page) and `/__docs/openapi.json`: every route and resource, path and query parameters, request bodies from `validate` schemas and rules, responses with their examples, and auth.
+mockpit serves OpenAPI 3 documentation of the mock at `/__docs` (the page) and `/__docs/openapi.json`: every route and resource, path and query parameters, request bodies from `validate` schemas and rules, responses with their examples, and auth. Each operation with field rules also lists them under *Field rules*, with what each rule checks (in `openapi.json`, as `x-mockpit-rules`).
 
 ```yaml
 server:

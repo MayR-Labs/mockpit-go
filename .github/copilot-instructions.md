@@ -30,7 +30,8 @@ mockpit-go/
 │   ├── config/          # types, load/merge/include, YAML↔JSON (order and comments kept), schema + semantic checks, save, starter
 │   ├── mock/            # engine: matching, responses, templating, controls, errors, CORS, resources, proxy
 │   ├── jsonschema/      # request validation with readable errors
-│   ├── fake/            # fake data generators for templates
+│   ├── fake/            # fake data generators for templates; catalog.go lists the kinds for the console
+│   ├── rules/           # field validation rules; catalog.go describes every rule (group, summary, arguments) for the console and docs/rules.md
 │   ├── server/          # HTTP server: engine swap on reload, file watcher, console mount, history capture, request log
 │   ├── history/         # SQLite history store (modernc.org/sqlite)
 │   ├── console/         # console JSON API + embedded UI (dist/ built from web/)
@@ -76,9 +77,12 @@ Node. After changing the UI run `go generate ./internal/console` and commit
 
 `web/src` modules: `api.js` (token, fetch, upload), `lib.js` (htm, helpers,
 icons, logo), `ui.js` (form inputs: Field, Combo, Chips, Segmented, Toggle,
-KeyValue, ControlCard…), `hints.js` (suggestion lists: statuses, headers,
+KeyValue, ControlCard, Modal, Popover…), `hints.js` (suggestion lists: statuses, headers,
 content types, template functions), `editor.js` (CodeMirror code editor with
-template completion), `controls.js` (editors for match, auth, validate, rate
+template completion), `catalog.js` (loads `/catalog`, template previews),
+`insert.js` (the Insert template window), `rules.js` (the field rules editor),
+`try.js` (the Try it playground, through `POST /api/try`),
+`controls.js` (editors for match, auth, validate, rate
 limit, chaos, delay, headers, cookies, CORS, errors, proxy, file picker),
 `routes.js` (routes list, route and response editors, save bar), `views.js`
 (templates, resources, data files, server, history) and `main.js` (shell,
@@ -89,4 +93,6 @@ leaves empty is removed, never written as an empty value.
 
 - `gofmt`, `go vet`, idiomatic Go; wrap errors with `fmt.Errorf("context: %w", err)`.
 - Tests: `go test -race ./...`, using `httptest` for the engine, server and console.
-- Update README.md, docs/ and CHANGELOG.md with user-visible changes.
+- Update README.md, docs/ and CHANGELOG.md with user-visible changes. A new
+  validation rule goes in `internal/rules` (the check, its message and its
+  catalog entry) and in docs/rules.md; tests check that they agree.

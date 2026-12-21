@@ -1,11 +1,11 @@
 // Code editors (CodeMirror 6): highlighting for JSON, XML and HTML, mockpit
 // template tags picked out in any language, template autocomplete and an
-// Insert menu for the common helpers.
+// Insert template dialog for fake data, dates and request values.
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { EditorState, Compartment } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, placeholder as placeholderExt, ViewPlugin, Decoration, MatchDecorator } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { syntaxHighlighting, HighlightStyle, bracketMatching, indentOnInput, foldGutter, foldKeymap, syntaxTree } from '@codemirror/language'
+import { syntaxHighlighting, HighlightStyle, bracketMatching, indentOnInput, foldGutter, foldKeymap } from '@codemirror/language'
 import { json, jsonParseLinter } from '@codemirror/lang-json'
 import { xml } from '@codemirror/lang-xml'
 import { html as htmlLang } from '@codemirror/lang-html'
@@ -14,7 +14,9 @@ import { linter, lintGutter } from '@codemirror/lint'
 import { searchKeymap } from '@codemirror/search'
 import { tags as t } from '@lezer/highlight'
 import { html, cx, Icon, same } from './lib.js'
-import { TEMPLATE_FUNCS, TEMPLATE_KEYWORDS, TEMPLATE_DATA, FAKE_KINDS } from './hints.js'
+import { TEMPLATE_FUNCS, TEMPLATE_KEYWORDS, TEMPLATE_DATA } from './hints.js'
+import { catalogNow, loadCatalog } from './catalog.js'
+import { InsertModal } from './insert.js'
 
 const highlight = HighlightStyle.define([
   { tag: t.propertyName, color: 'var(--syn-key)' },
@@ -73,7 +75,11 @@ function templateCompletions(getContext) {
     if (open < 0 || before.lastIndexOf('}}') > open) return null
     const { params = [], partials = [] } = getContext() || {}
     const fm = /fake\s+"([A-Za-z]*)$/.exec(before)
-    if (fm) return { from: ctx.pos - fm[1].length, options: FAKE_KINDS.map(([k, info]) => ({ label: k, type: 'constant', detail: info })) }
+    if (fm) {
+      const kinds = (catalogNow()?.fake || []).map((k) => ({ label: k.name, type: 'constant', detail: k.label }))
+      if (!kinds.length) loadCatalog().catch(() => {})
+      return { from: ctx.pos - fm[1].length, options: kinds }
+    }
     const tm = /template\s+"([^"]*)$/.exec(before)
     if (tm) return { from: ctx.pos - tm[1].length, options: partials.map((p) => ({ label: p, type: 'variable', detail: 'partial' })) }
     const pm = /\.params\.([A-Za-z0-9_]*)$/.exec(before)
@@ -92,27 +98,13 @@ function language(lang) {
   return []
 }
 
-// The Insert menu: snippets a beginner reaches for most
-const INSERTS = [
-  ['Fake data', [['Full name', '{{ name }}'], ['Email', '{{ email }}'], ['UUID', '{{ uuid }}'], ['Number 1–100', '{{ number 1 100 }}'], ['Sentence', '{{ sentence }}'],
-    ['Company', '{{ company }}'], ['City', '{{ city }}'], ['Phone', '{{ phone }}'], ['Pick one', '{{ pick "new" "paid" "shipped" }}'], ['Yes/no', '{{ bool }}']]],
-  ['More fake data', [['Address', '{{ fake "address" }}'], ['Avatar URL', '{{ fake "avatar" }}'], ['Image URL', '{{ fake "imageUrl" }}'],
-    ['Job title', '{{ fake "jobTitle" }}'], ['Product', '{{ fake "product" }}'], ['Price', '{{ fake "price" }}'], ['Currency', '{{ fake "currency" }}'],
-    ['Card number (test)', '{{ fake "creditCard" }}'], ['IBAN', '{{ fake "iban" }}'], ['Zip code', '{{ fake "zip" }}'], ['Latitude', '{{ fake "latitude" }}'],
-    ['Longitude', '{{ fake "longitude" }}'], ['Country code', '{{ fake "countryCode" }}'], ['User agent', '{{ fake "userAgent" }}'], ['Slug', '{{ fake "slug" }}'],
-    ['Hex color', '{{ fake "hexColor" }}'], ['Future date', '{{ fake "futureDate" }}'], ['Any kind…', '{{ fake "" }}']]],
-  ['Dates', [['Now (ISO)', '{{ now "iso" }}'], ['Unix time', '{{ timestamp }}'], ['A week ago', '{{ date "-7d" "iso" }}'], ['Tomorrow', '{{ date "+1d" "2006-01-02" }}']]],
-  ['Request', [['Path parameter', '{{ .params.id }}'], ['Query parameter', '{{ .query.page }}'], ['Body field', '{{ .body.name }}'],
-    ['Header', '{{ index .headers "x-request-id" }}'], ['Method', '{{ .method }}'], ['Whole body as JSON', '{{ json .body }}']]],
-]
-
 export function Code({ value, onChange, lang = 'text', minLines = 5, maxLines = 24, readOnly, placeholder, context, toolbar = true, label, extraActions }) {
   const host = useRef(null)
   const view = useRef(null)
   const ctxRef = useRef(context)
   const onChangeRef = useRef(onChange)
   const langConf = useRef(new Compartment())
-  const [menu, setMenu] = useState(null)
+  const [inserting, setInserting] = useState(false)
   ctxRef.current = context
   onChangeRef.current = onChange
 
@@ -144,16 +136,26 @@ export function Code({ value, onChange, lang = 'text', minLines = 5, maxLines = 
     if (v && (value || '') !== v.state.doc.toString()) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value || '' } })
   }, [value])
 
-  const insert = (snippet) => {
+  // insert puts a snippet at the cursor. In JSON outside a string it is
+  // quoted, and values that are numbers, booleans or JSON use {{= }} so
+  // they land as raw JSON rather than text.
+  const insert = (item, snippet) => {
     const v = view.current
     let text = snippet
     if (lang === 'json') {
-      const node = syntaxTree(v.state).resolveInner(v.state.selection.main.head, -1)
-      if (node.name !== 'String') text = '"' + snippet + '"'
+      // JSON strings never span lines, so an odd count of unescaped quotes
+      // before the cursor on its line means it sits inside one (closed or not)
+      const head = v.state.selection.main.head
+      const line = v.state.doc.lineAt(head)
+      const quotes = line.text.slice(0, head - line.from).replace(/\\./g, '').split('"').length - 1
+      const inString = quotes % 2 === 1
+      if (!inString && item.raw) text = text.replace(/^\{\{-? ?/, '{{= ')
+      text = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+      if (!inString) text = '"' + text + '"'
     }
     v.dispatch(v.state.replaceSelection(text))
-    v.focus()
-    setMenu(null)
+    setInserting(false)
+    requestAnimationFrame(() => v.focus())
   }
   const format = () => {
     try { onChange(JSON.stringify(JSON.parse(view.current.state.doc.toString()), null, 2)) } catch { /* the lint marks it */ }
@@ -164,15 +166,11 @@ export function Code({ value, onChange, lang = 'text', minLines = 5, maxLines = 
       <span class="code-lang">${label || lang.toUpperCase()}</span>
       <span class="spacer"></span>
       ${extraActions}
-      ${INSERTS.map(([group, items]) => html`<div class="menu-wrap">
-        <button type="button" class="chip-btn" aria-expanded=${menu === group} onClick=${() => setMenu(menu === group ? null : group)}>${group}<${Icon} name="down" size=${14} /></button>
-        ${menu === group && html`<div class="menu" onMouseLeave=${() => setMenu(null)}>
-          ${items.map(([name, snippet]) => html`<button type="button" onClick=${() => insert(snippet)}><span>${name}</span><code>${snippet}</code></button>`)}
-        </div>`}
-      </div>`)}
+      <button type="button" class="chip-btn" onClick=${() => setInserting(true)} title="Fake data, dates and request values"><${Icon} name="plus" size=${14} />Insert template</button>
       ${lang === 'json' && html`<button type="button" class="chip-btn" onClick=${format} title="Pretty-print"><${Icon} name="wand" size=${14} />Format</button>`}
     </div>`}
     <div class="code-host" ref=${host}></div>
+    ${inserting && html`<${InsertModal} context=${context} lang=${lang} onInsert=${insert} onClose=${() => { setInserting(false); view.current?.focus() }} />`}
   </div>`
 }
 

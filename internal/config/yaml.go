@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -156,7 +157,9 @@ func blockStyle(n *yaml.Node) {
 }
 
 // copyComments moves comments from the old tree to the new one: mapping
-// values by key, sequence items by position (or by "id" when both have one)
+// values by key, sequence items by position (or by "id" when both have one).
+// Mapping keys also keep the order the old file had them in, since maps
+// (rules, headers, messages) come back from JSON sorted.
 func copyComments(o, n *yaml.Node) {
 	if o == nil || n == nil {
 		return
@@ -179,6 +182,7 @@ func copyComments(o, n *yaml.Node) {
 				copyComments(kv[1], n.Content[i+1])
 			}
 		}
+		keepOrder(o, n)
 	case o.Kind == yaml.SequenceNode && n.Kind == yaml.SequenceNode:
 		byID := map[string]*yaml.Node{}
 		for _, c := range o.Content {
@@ -206,4 +210,37 @@ func idOf(n *yaml.Node) string {
 		}
 	}
 	return ""
+}
+
+// keepOrder sorts n's keys into the order o had them in. A key o doesn't
+// have stays just before the key that follows it in n, unless n's keys are
+// in alphabetical order (a Go map): then new keys go last.
+func keepOrder(o, n *yaml.Node) {
+	at := map[string]int{}
+	for i := 0; i+1 < len(o.Content); i += 2 {
+		at[o.Content[i].Value] = i / 2
+	}
+	type pair struct {
+		k, v *yaml.Node
+		rank float64
+	}
+	pairs := make([]pair, 0, len(n.Content)/2)
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		pairs = append(pairs, pair{k: n.Content[i], v: n.Content[i+1]})
+	}
+	alphabetical := sort.SliceIsSorted(pairs, func(i, j int) bool { return pairs[i].k.Value < pairs[j].k.Value })
+	next := float64(len(at))
+	for i := len(pairs) - 1; i >= 0; i-- {
+		if r, ok := at[pairs[i].k.Value]; ok {
+			pairs[i].rank, next = float64(r), float64(r)
+		} else if alphabetical {
+			pairs[i].rank = float64(len(at) + i)
+		} else {
+			pairs[i].rank = next - 0.5
+		}
+	}
+	sort.SliceStable(pairs, func(i, j int) bool { return pairs[i].rank < pairs[j].rank })
+	for i, p := range pairs {
+		n.Content[2*i], n.Content[2*i+1] = p.k, p.v
+	}
 }

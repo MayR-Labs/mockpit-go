@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"math"
 	"net"
-	"net/mail"
 	"net/url"
 	"regexp"
 	"slices"
@@ -42,14 +41,16 @@ func init() {
 		"required_with_all":    {fn: with(true, false), implicit: true, minArgs: 1, example: "required_with_all:a,b"},
 		"required_without":     {fn: with(false, true), implicit: true, minArgs: 1, example: "required_without:phone"},
 		"required_without_all": {fn: with(true, true), implicit: true, minArgs: 1, example: "required_without_all:a,b"},
-		"required_if_accepted": {fn: when(true, (*ctx).otherAccepted, (*ctx).notEmpty), implicit: true, minArgs: 1, example: "required_if_accepted:terms"},
-		"prohibited_if":        {fn: when(true, (*ctx).otherIn, (*ctx).isEmpty), implicit: true, minArgs: 2, example: "prohibited_if:type,person"},
-		"prohibited_unless":    {fn: when(false, (*ctx).otherIn, (*ctx).isEmpty), implicit: true, minArgs: 2, example: "prohibited_unless:type,company"},
-		"missing_if":           {fn: when(true, (*ctx).otherIn, func(c *ctx) bool { return !c.present }), implicit: true, minArgs: 2, example: "missing_if:type,person"},
-		"accepted":             {fn: func(c *ctx, _ rule) (bool, []string) { return isAccepted(c.val), nil }, implicit: true},
-		"declined":             {fn: func(c *ctx, _ rule) (bool, []string) { return isDeclined(c.val), nil }, implicit: true},
-		"accepted_if":          {fn: when(true, (*ctx).otherIn, func(c *ctx) bool { return isAccepted(c.val) }), implicit: true, minArgs: 2, example: "accepted_if:role,admin"},
-		"declined_if":          {fn: when(true, (*ctx).otherIn, func(c *ctx) bool { return isDeclined(c.val) }), implicit: true, minArgs: 2, example: "declined_if:role,guest"},
+		"required_if_accepted": {fn: func(c *ctx, r rule) (bool, []string) {
+			return !anyOther(c, r.args, isAccepted) || !c.empty(), []string{":other", strings.Join(r.args, ", ")}
+		}, implicit: true, minArgs: 1, example: "required_if_accepted:terms"},
+		"prohibited_if":     {fn: when(true, (*ctx).otherIn, (*ctx).isEmpty), implicit: true, minArgs: 2, example: "prohibited_if:type,person"},
+		"prohibited_unless": {fn: when(false, (*ctx).otherIn, (*ctx).isEmpty), implicit: true, minArgs: 2, example: "prohibited_unless:type,company"},
+		"missing_if":        {fn: when(true, (*ctx).otherIn, func(c *ctx) bool { return !c.present }), implicit: true, minArgs: 2, example: "missing_if:type,person"},
+		"accepted":          {fn: func(c *ctx, _ rule) (bool, []string) { return isAccepted(c.val), nil }, implicit: true},
+		"declined":          {fn: func(c *ctx, _ rule) (bool, []string) { return isDeclined(c.val), nil }, implicit: true},
+		"accepted_if":       {fn: when(true, (*ctx).otherIn, func(c *ctx) bool { return isAccepted(c.val) }), implicit: true, minArgs: 2, example: "accepted_if:role,admin"},
+		"declined_if":       {fn: when(true, (*ctx).otherIn, func(c *ctx) bool { return isDeclined(c.val) }), implicit: true, minArgs: 2, example: "declined_if:role,guest"},
 
 		// types
 		"string": {fn: func(c *ctx, _ rule) (bool, []string) { _, ok := c.val.(string); return ok, nil }},
@@ -158,11 +159,7 @@ func init() {
 		}, minArgs: 1, example: "multiple_of:5"},
 
 		// strings
-		"email": {fn: func(c *ctx, _ rule) (bool, []string) {
-			s := toString(c.val)
-			a, err := mail.ParseAddress(s)
-			return err == nil && a.Address == s && strings.Contains(s[strings.LastIndex(s, "@"):], "."), nil
-		}},
+		"email": {fn: func(c *ctx, r rule) (bool, []string) { return checkEmail(toString(c.val), r.args), nil }},
 		"url": {fn: func(c *ctx, r rule) (bool, []string) {
 			u, err := url.Parse(toString(c.val))
 			if err != nil || u.Scheme == "" || u.Host == "" {
@@ -170,7 +167,19 @@ func init() {
 			}
 			return len(r.args) == 0 || slices.Contains(r.args, u.Scheme), nil
 		}},
-		"uuid":      {fn: matches(regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`))},
+		"uuid": {fn: func(c *ctx, r rule) (bool, []string) {
+			s, ok := c.val.(string)
+			if !ok || !uuidRe.MatchString(s) {
+				return false, nil
+			}
+			if len(r.args) == 0 {
+				return true, nil
+			}
+			if r.args[0] == "max" {
+				return strings.EqualFold(s, "ffffffff-ffff-ffff-ffff-ffffffffffff"), nil
+			}
+			return s[14:15] == r.args[0], nil
+		}},
 		"ulid":      {fn: matches(regexp.MustCompile(`^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$`))},
 		"hex_color": {fn: matches(regexp.MustCompile(`^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`))},
 		"ip":        {fn: func(c *ctx, _ rule) (bool, []string) { return net.ParseIP(toString(c.val)) != nil, nil }},
@@ -183,17 +192,26 @@ func init() {
 			return net.ParseIP(s) != nil && strings.Contains(s, ":"), nil
 		}},
 		"mac_address": {fn: func(c *ctx, _ rule) (bool, []string) { _, err := net.ParseMAC(toString(c.val)); return err == nil, nil }},
-		"timezone": {fn: func(c *ctx, _ rule) (bool, []string) {
-			s := toString(c.val)
-			_, err := time.LoadLocation(s)
-			return err == nil && s != "" && s != "Local", nil
-		}},
-		"alpha":     {fn: runes(func(r rune) bool { return unicode.IsLetter(r) || unicode.IsMark(r) })},
-		"alpha_num": {fn: runes(func(r rune) bool { return unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsNumber(r) })},
-		"alpha_dash": {fn: runes(func(r rune) bool {
+		"timezone":    {fn: func(c *ctx, r rule) (bool, []string) { return checkTimezone(toString(c.val), r.args), nil }},
+		"alpha": {fn: runes(func(r rune, ascii bool) bool {
+			if ascii {
+				return r < 128 && unicode.IsLetter(r)
+			}
+			return unicode.IsLetter(r) || unicode.IsMark(r)
+		})},
+		"alpha_num": {fn: runes(func(r rune, ascii bool) bool {
+			if ascii {
+				return r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r))
+			}
+			return unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsNumber(r)
+		})},
+		"alpha_dash": {fn: runes(func(r rune, ascii bool) bool {
+			if ascii && r >= 128 {
+				return false
+			}
 			return unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsNumber(r) || r == '-' || r == '_'
 		})},
-		"ascii":             {fn: runes(func(r rune) bool { return r < 128 })},
+		"ascii":             {fn: runes(func(r rune, _ bool) bool { return r < 128 })},
 		"lowercase":         {fn: func(c *ctx, _ rule) (bool, []string) { s := toString(c.val); return s == strings.ToLower(s), nil }},
 		"uppercase":         {fn: func(c *ctx, _ rule) (bool, []string) { s := toString(c.val); return s == strings.ToUpper(s), nil }},
 		"starts_with":       {fn: affix(strings.HasPrefix, true), minArgs: 1, example: "starts_with:+234"},
@@ -249,8 +267,12 @@ func init() {
 		"date": {fn: func(c *ctx, _ rule) (bool, []string) { _, ok := parseDate(toString(c.val)); return ok, nil }},
 		"date_format": {fn: func(c *ctx, r rule) (bool, []string) {
 			s := toString(c.val)
-			t, err := time.Parse(r.fmt, s)
-			return err == nil && t.Format(r.fmt) == s, []string{":format", r.args[0]}
+			for _, l := range r.fmts {
+				if t, err := time.Parse(l, s); err == nil && t.Format(l) == s {
+					return true, []string{":format", strings.Join(r.args, ", ")}
+				}
+			}
+			return false, []string{":format", strings.Join(r.args, ", ")}
 		}, minArgs: 1, example: "date_format:Y-m-d"},
 		"before":          {fn: dateCmp(func(a, b time.Time) bool { return a.Before(b) }), minArgs: 1, example: "before:tomorrow"},
 		"before_or_equal": {fn: dateCmp(func(a, b time.Time) bool { return !a.After(b) }), minArgs: 1, example: "before_or_equal:today"},
@@ -258,7 +280,12 @@ func init() {
 		"after_or_equal":  {fn: dateCmp(func(a, b time.Time) bool { return !a.Before(b) }), minArgs: 1, example: "after_or_equal:today"},
 		"date_equals":     {fn: dateCmp(func(a, b time.Time) bool { return a.Equal(b) }), minArgs: 1, example: "date_equals:today"},
 	}
+	for k, v := range moreChecks() {
+		checks[k] = v
+	}
 }
+
+var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 func strict(r rule) bool { return len(r.args) > 0 && r.args[0] == "strict" }
 
@@ -284,11 +311,6 @@ func (c *ctx) isEmpty() bool  { return c.empty() }
 func (c *ctx) otherIn(args []string) bool {
 	o, _ := c.other(args[0])
 	return slices.Contains(args[1:], toString(o))
-}
-
-func (c *ctx) otherAccepted(args []string) bool {
-	o, _ := c.other(args[0])
-	return isAccepted(o)
 }
 
 // when applies test only if cond(args) == want; otherwise the rule passes
@@ -359,6 +381,8 @@ func num(s string) float64 { f, _ := strconv.ParseFloat(s, 64); return f }
 // kind is how sizes are measured: numeric, array or string
 func (c *ctx) kind() string {
 	switch c.val.(type) {
+	case *File:
+		return "file"
 	case []any, map[string]any:
 		return "array"
 	case float64, int, json.Number:
@@ -375,6 +399,8 @@ func (c *ctx) kind() string {
 // size is the number compared by size, min, max and between
 func (c *ctx) size() (float64, bool) {
 	switch t := c.val.(type) {
+	case *File:
+		return float64(t.Size) / 1024, true
 	case []any:
 		return float64(len(t)), true
 	case map[string]any:
@@ -415,8 +441,9 @@ func matches(re *regexp.Regexp) checkFn {
 	return func(c *ctx, _ rule) (bool, []string) { s, ok := c.val.(string); return ok && re.MatchString(s), nil }
 }
 
-func runes(ok func(rune) bool) checkFn {
-	return func(c *ctx, _ rule) (bool, []string) {
+func runes(ok func(r rune, ascii bool) bool) checkFn {
+	return func(c *ctx, rl rule) (bool, []string) {
+		ascii := len(rl.args) > 0 && rl.args[0] == "ascii"
 		s, isStr := c.val.(string)
 		if !isStr {
 			if _, isNum := c.val.(float64); !isNum {
@@ -425,7 +452,7 @@ func runes(ok func(rune) bool) checkFn {
 			s = toString(c.val)
 		}
 		for _, r := range s {
-			if !ok(r) {
+			if !ok(r, ascii) {
 				return false, nil
 			}
 		}
@@ -556,6 +583,10 @@ var defaults = map[string]string{
 	"size.numeric": "The :attribute field must be :size.", "size.string": "The :attribute field must be :size characters.", "size.array": "The :attribute field must contain :size items.",
 	"min.numeric": "The :attribute field must be at least :min.", "min.string": "The :attribute field must be at least :min characters.", "min.array": "The :attribute field must have at least :min items.",
 	"max.numeric": "The :attribute field must not be greater than :max.", "max.string": "The :attribute field must not be greater than :max characters.", "max.array": "The :attribute field must not have more than :max items.",
+	"size.file": "The :attribute field must be :size kilobytes.", "min.file": "The :attribute field must be at least :min kilobytes.",
+	"max.file": "The :attribute field must not be greater than :max kilobytes.", "between.file": "The :attribute field must be between :min and :max kilobytes.",
+	"gt.file": "The :attribute field must be greater than :value kilobytes.", "gte.file": "The :attribute field must be greater than or equal to :value kilobytes.",
+	"lt.file": "The :attribute field must be less than :value kilobytes.", "lte.file": "The :attribute field must be less than or equal to :value kilobytes.",
 	"between.numeric": "The :attribute field must be between :min and :max.", "between.string": "The :attribute field must be between :min and :max characters.", "between.array": "The :attribute field must have between :min and :max items.",
 	"gt.numeric": "The :attribute field must be greater than :value.", "gt.string": "The :attribute field must be greater than :value characters.", "gt.array": "The :attribute field must have more than :value items.",
 	"gte.numeric": "The :attribute field must be greater than or equal to :value.", "gte.string": "The :attribute field must be greater than or equal to :value characters.", "gte.array": "The :attribute field must have :value items or more.",

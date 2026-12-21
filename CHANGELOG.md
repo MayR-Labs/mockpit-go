@@ -6,15 +6,69 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-21
+
+### Added
+
+- **Insert template.** One window replaces the fake data, dates and request
+  menus of the code editors. It groups every template by category (person,
+  address, internet, commerce, finance, text, numbers and IDs, dates, logic,
+  the request…), searches them, shows a live example of each, and asks for
+  the values a template needs (a range, a date offset, a list to pick from)
+  before inserting it. In a JSON body it quotes the snippet when needed and
+  inserts numbers and booleans as raw JSON with `{{= }}`.
+- **A new field rules editor** in *Validate requests*: one block per field,
+  one row per rule, picked from a searchable list grouped by purpose, and an
+  input made for each rule's value (numbers, other fields, lists of values,
+  date formats with examples, a regex with a live test, image dimensions,
+  file types, resources). Rules that take no value show no input. Each rule
+  can carry its own error message.
+- **Every validation rule** now works, 111 in all, among them `exists` and
+  `unique` (against the config's resources), file rules (`file`, `image`,
+  `mimes`, `mimetypes`, `extensions`, `dimensions`, `encoding`, and sizes in
+  kilobytes for uploads), `current_password` (basic auth), `any_of`, `enum`,
+  `contains`, `doesnt_contain`, `required_array_keys`, `in_array_keys`, the
+  `exclude…`, `present_…`, `missing_…` and `prohibited_if_…` families,
+  `prohibits`, `required_if_declined` and `active_url`. `email` takes its
+  checks (`rfc`, `strict`, `dns`, `spoof`, `filter`, `filter_unicode`),
+  `timezone` its zone groups, `uuid` a version, `alpha…` the `ascii` option,
+  and `date_format` several formats.
+- [docs/rules.md](docs/rules.md) lists every rule and its arguments.
+- **Try it.** Every route page has a playground: it fills in the path
+  parameters, auth headers (from the route's or the server's auth) and a body
+  with the validated fields, sends the request through the mock and shows the
+  status, headers and body. These calls run every control but are not saved
+  to the history, the metrics or the request log.
+- **The API docs list each route's field rules**, with a sentence on what
+  each checks (`x-mockpit-rules` in `openapi.json`).
+- **`mockpit compile --all`** builds the mock for every platform and writes
+  one zip with the executables and a `SHA256SUMS` file. `--base-dir` takes
+  the base binaries from a folder instead of downloading them, and downloads
+  are now checked against the release's `checksums.txt`.
+- Console API: `GET /catalog` (rules and fake data kinds),
+  `POST /preview` (render a template against a sample request) and
+  `POST /try` (send a request through the mock, outside the history).
+
+### Changed
+
+- A rule naming an unknown resource, a bad date format, a malformed
+  `dimensions` or an unknown `email` check is now a config error.
+- `distinct` compares values loosely by default (`1` equals `"1"`), with
+  `distinct:strict` for exact comparison.
+- Saving from the console keeps the order of keys in YAML files.
+
+### Fixed
+
+- Rule lists may hold objects (`[required, {any_of: [...]}]`) in the JSON
+  Schema of the config.
+
+## [0.4.1] - 2026-12-20
+
 ### Fixed
 
 - `mockpit compile` without `-o` failed with "open .: is a directory" when
   the config file was named mockpit.yaml.
-- The console now edits validation rules: a **Field rules** list (with
-  common presets and custom messages) in *Validate requests*, which now
-  starts with a rule instead of a JSON Schema.
-- The console offers the new fake data: a *More fake data* insert menu, and
-  completion of every kind inside `{{ fake "…" }}`.
+- The console edits validation rules and offers the new fake data kinds.
 - The console edits webhooks (a *Webhooks* section in every response) and
   the server settings added in 0.4.0: history clean-up after days, API docs
   title, HTTPS, metrics and the fake data seed.
@@ -123,7 +177,9 @@ All notable changes to this project are documented here. The format follows
   min-json), **`import openapi`**, **`record --target`** and **`doctor`**.
 - JSON Schema for the config at `schema/mockpit.schema.json`.
 
-[Unreleased]: https://github.com/MayR-Labs/mockpit-go/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/MayR-Labs/mockpit-go/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/MayR-Labs/mockpit-go/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/MayR-Labs/mockpit-go/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/MayR-Labs/mockpit-go/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/MayR-Labs/mockpit-go/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/MayR-Labs/mockpit-go/compare/v0.1.0...v0.2.0

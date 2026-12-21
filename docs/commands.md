@@ -124,6 +124,9 @@ curl -X POST -H 'X-Mockpit-Token: dev' 'localhost:4010/__console/api/resources/r
 | `GET /history` | newest first; filters `method`, `status` (`404` or `4xx`), `path` (contains), `route`, `kind`, `before` (an id, for paging), `limit` (up to 500) |
 | `GET /history/{id}` | one entry with headers and bodies (non-UTF-8 bodies as base64) |
 | `DELETE /history` | clear the history |
+| `POST /try` | `{method, path, headers, body}`: send a request through the mock, with every route control, and get `{status, statusText, headers, body, base64, size, ms, kind, route, response, dropped}`. The console's *Try it* uses it; these requests are not recorded in the history, the metrics or the request log. `path` includes the base path and query, e.g. `/api/users/7?x=1` |
+| `GET /catalog` | what the editors offer: `{rules, ruleGroups, fake, fakeGroups}`, every validation rule with its group, summary, arguments and default message, and every fake data kind with an example |
+| `POST /preview` | `{template}`: render a response template against a sample request (`POST /users/42?page=2` with a small JSON body): `{output}`, or 422 `invalid_template` |
 | `GET /access` | sign-in mode, current user, accounts, docs access and docs password |
 | `PUT /access/mode` | `{mode: "token" \| "password"}`: switch how the console signs in (refused with `--read-only`) |
 | `PUT /access/docs` | `{access?, docsPassword?}`: who can read `/__docs`, and the shared docs password |
@@ -166,13 +169,17 @@ Builds one executable that holds mockpit, the config files, their includes and t
 mockpit compile --port 8080 --host 0.0.0.0 --auto-prune 14 -o shop-mock
 ./shop-mock                       # serves the mock (read-only)
 ./shop-mock --db "$DATABASE_URL"  # flags still work and win over the baked ones
+
+mockpit compile --all             # every platform in shop.zip, with SHA256SUMS
 ```
 
 | Flag | |
 | :-- | :-- |
-| `-o`, `--output` | file to write (default: named after the config file or folder) |
-| `--target os/arch` | build for `linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64` or `windows/amd64`: downloads that platform's mockpit release of the same version, or use `--base` |
+| `-o`, `--output` | file to write (default: named after the config file or folder); with `--all`, the zip |
+| `--target os/arch` | build for `linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64` or `windows/amd64`: downloads that platform's mockpit release of the same version and checks it against the release's `checksums.txt`, or use `--base` |
+| `--all` | build for all five platforms and write one zip (`<name>.zip`) holding `<name>-<os>-<arch>` executables (`.exe` on Windows) and a `SHA256SUMS` file. Check them with `shasum -a 256 -c SHA256SUMS` (or `sha256sum -c`) |
 | `--base <binary>` | the mockpit binary to start from |
+| `--base-dir <folder>` | take the base binaries (`mockpit-<os>-<arch>`, as the releases name them) from a folder instead of downloading them; useful offline or with a development build |
 | `--writable` | let the console edit the bundled config (default: read-only; edits are lost when the binary is replaced) |
 | `--port`, `--host`, `--auto-prune`, `--no-history`, `--quiet` | baked into the `run` flags |
 

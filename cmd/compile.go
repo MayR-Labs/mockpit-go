@@ -1,6 +1,10 @@
 package cmd
 
 import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"io/fs"
@@ -11,6 +15,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -63,6 +68,8 @@ var (
 	compileOut      string
 	compileTarget   string
 	compileBase     string
+	compileBaseDir  string
+	compileAll      bool
 	compileWritable bool
 	compilePrune    int
 	compilePort     int
@@ -70,6 +77,9 @@ var (
 	compileNoHist   bool
 	compileQuiet    bool
 )
+
+// releaseTargets are the platforms each release ships a binary for
+var releaseTargets = [][2]string{{"linux", "amd64"}, {"linux", "arm64"}, {"darwin", "amd64"}, {"darwin", "arm64"}, {"windows", "amd64"}}
 
 var compileCmd = &cobra.Command{
 	Use:   "compile [file...]",
@@ -85,7 +95,13 @@ $MOCKPIT_DATA_DIR, or --db / $MOCKPIT_DATABASE_URL.
 
 --target builds for another platform (linux/amd64, linux/arm64,
 darwin/amd64, darwin/arm64, windows/amd64): mockpit downloads that
-platform's release of this version from GitHub, or uses --base.
+platform's release of this version from GitHub and checks it against the
+release's checksums.txt, or uses --base.
+
+--all builds for every one of those platforms and writes one zip holding the
+executables (<name>-<os>-<arch>) and a SHA256SUMS file. --base-dir takes the
+base binaries (mockpit-<os>-<arch>) from a folder instead of downloading them.
+
 macOS binaries are signed again with codesign, so build them on a Mac (or
 run "codesign -f -s - <file>" on one afterwards).
 
@@ -100,18 +116,6 @@ Keep secrets in environment variables, not in the config.`,
 			return err
 		}
 		files, names, err := collect(set)
-		if err != nil {
-			return err
-		}
-		goos, goarch := runtime.GOOS, runtime.GOARCH
-		if compileTarget != "" {
-			p := strings.SplitN(compileTarget, "/", 2)
-			if len(p) != 2 {
-				return fmt.Errorf("--target is os/arch, e.g. linux/amd64")
-			}
-			goos, goarch = p[0], p[1]
-		}
-		base, err := baseBinary(goos, goarch)
 		if err != nil {
 			return err
 		}
@@ -138,35 +142,31 @@ Keep secrets in environment variables, not in the config.`,
 		if err != nil {
 			return err
 		}
-		out, isMachO, err := bundle.Build(base, payload)
+		name := appName(set)
+		if compileAll {
+			return compileEvery(name, payload, len(files), runArgs)
+		}
+		goos, goarch := runtime.GOOS, runtime.GOARCH
+		if compileTarget != "" {
+			p := strings.SplitN(compileTarget, "/", 2)
+			if len(p) != 2 {
+				return fmt.Errorf("--target is os/arch, e.g. linux/amd64")
+			}
+			goos, goarch = p[0], p[1]
+		}
+		out, err := buildFor(goos, goarch, payload)
 		if err != nil {
 			return err
 		}
 		dst := compileOut
 		if dst == "" {
-			dst = strings.TrimSuffix(filepath.Base(set.Docs[0].Path), filepath.Ext(set.Docs[0].Path))
-			if dst == "mockpit" {
-				abs, _ := filepath.Abs(set.Dir)
-				dst = filepath.Base(abs)
-			}
-			if dst == "" || dst == "." || dst == string(filepath.Separator) {
-				dst = "mockpit-app"
-			}
+			dst = name
 			if goos == "windows" {
 				dst += ".exe"
 			}
 		}
 		if err := os.WriteFile(dst, out, 0o755); err != nil {
 			return err
-		}
-		if isMachO {
-			if runtime.GOOS == "darwin" {
-				if b, err := exec.Command("codesign", "-f", "-s", "-", dst).CombinedOutput(); err != nil {
-					return fmt.Errorf("codesign: %v: %s", err, b)
-				}
-			} else {
-				warn("%s is a macOS binary: sign it on a Mac before running it: codesign -f -s - %s", dst, dst)
-			}
 		}
 		success("Built %s (%s/%s, %s) with %d file(s)", dst, goos, goarch, size(len(out)), len(files))
 		if len(runArgs) > 0 {
@@ -175,6 +175,133 @@ Keep secrets in environment variables, not in the config.`,
 		plain("   Run it       %s", utils.Colorize(utils.ColorCyan, "./"+filepath.Base(dst)))
 		return nil
 	},
+}
+
+// appName names the executable after the config file, or after its folder
+// when the file is plain mockpit.yaml
+func appName(set *config.Set) string {
+	name := strings.TrimSuffix(filepath.Base(set.Docs[0].Path), filepath.Ext(set.Docs[0].Path))
+	if name == "mockpit" {
+		abs, _ := filepath.Abs(set.Dir)
+		name = filepath.Base(abs)
+	}
+	if name == "" || name == "." || name == string(filepath.Separator) {
+		name = "mockpit-app"
+	}
+	return name
+}
+
+// buildFor joins the payload to a platform's base binary. A macOS result
+// is signed again when this machine can (codesign needs a Mac).
+func buildFor(goos, goarch string, payload []byte) ([]byte, error) {
+	base, err := baseBinary(goos, goarch)
+	if err != nil {
+		return nil, err
+	}
+	out, isMachO, err := bundle.Build(base, payload)
+	if err != nil || !isMachO {
+		return out, err
+	}
+	if runtime.GOOS != "darwin" {
+		warn("the %s/%s build is a macOS binary: sign it on a Mac before running it: codesign -f -s - <file>", goos, goarch)
+		return out, nil
+	}
+	tmp, err := os.CreateTemp("", "mockpit-sign-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(out)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return nil, err
+	}
+	if b, err := exec.Command("codesign", "-f", "-s", "-", tmp.Name()).CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("codesign: %v: %s", err, b)
+	}
+	return os.ReadFile(tmp.Name())
+}
+
+// compileEvery builds the mock for every release platform and writes one
+// zip: <name>-<os>-<arch>[.exe] for each, and SHA256SUMS
+func compileEvery(name string, payload []byte, nFiles int, runArgs []string) error {
+	if compileTarget != "" || compileBase != "" {
+		return fmt.Errorf("--all builds every platform: use --base-dir rather than --target or --base")
+	}
+	dst := compileOut
+	if dst == "" {
+		dst = name + ".zip"
+	}
+	if !strings.HasSuffix(strings.ToLower(dst), ".zip") {
+		return fmt.Errorf("with --all, -o names the zip to write, e.g. %s.zip", name)
+	}
+	type result struct {
+		file string
+		data []byte
+		err  error
+	}
+	results := make([]result, len(releaseTargets))
+	var wg sync.WaitGroup
+	for i, t := range releaseTargets {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			file := fmt.Sprintf("%s-%s-%s", name, t[0], t[1])
+			if t[0] == "windows" {
+				file += ".exe"
+			}
+			data, err := buildFor(t[0], t[1], payload)
+			if err != nil {
+				err = fmt.Errorf("%s/%s: %w", t[0], t[1], err)
+			}
+			results[i] = result{file, data, err}
+		}()
+	}
+	wg.Wait()
+
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	add := func(file string, mode os.FileMode, data []byte) error {
+		h := &zip.FileHeader{Name: file, Method: zip.Deflate, Modified: time.Now()}
+		h.SetMode(mode)
+		w, err := zw.CreateHeader(h)
+		if err == nil {
+			_, err = w.Write(data)
+		}
+		return err
+	}
+	var sums strings.Builder
+	for _, r := range results {
+		if r.err != nil {
+			return r.err
+		}
+		if err := add(r.file, 0o755, r.data); err != nil {
+			return err
+		}
+		sum := sha256.Sum256(r.data)
+		fmt.Fprintf(&sums, "%s  %s\n", hex.EncodeToString(sum[:]), r.file)
+	}
+	if err := add("SHA256SUMS", 0o644, []byte(sums.String())); err != nil {
+		return err
+	}
+	if err := zw.Close(); err != nil {
+		return err
+	}
+	if err := os.WriteFile(dst, buf.Bytes(), 0o644); err != nil {
+		return err
+	}
+	success("Built %s (%s): %d platforms, %d file(s) each", dst, size(buf.Len()), len(results), nFiles)
+	for _, r := range results {
+		plain("   %8s  %s", size(len(r.data)), r.file)
+	}
+	plain("   %8s  SHA256SUMS", "")
+	if len(runArgs) > 0 {
+		plain("   Baked flags  %s", utils.Colorize(utils.ColorGray, strings.Join(runArgs, " ")))
+	}
+	plain("   Check them   %s", utils.Colorize(utils.ColorCyan, "unzip "+filepath.Base(dst)+" && shasum -a 256 -c SHA256SUMS"))
+	return nil
 }
 
 // collect lists every file the mock needs, relative to the first file's folder
@@ -234,29 +361,70 @@ func countTop(set *config.Set) int {
 	return n
 }
 
+// baseBinary finds mockpit for a platform: --base, a file in --base-dir,
+// this executable, or the release download (checked against its checksums)
 func baseBinary(goos, goarch string) ([]byte, error) {
 	if compileBase != "" {
 		return os.ReadFile(compileBase)
-	}
-	if goos == runtime.GOOS && goarch == runtime.GOARCH {
-		exe, err := os.Executable()
-		if err != nil {
-			return nil, err
-		}
-		if len(EmbeddedPaths) > 0 {
-			return nil, fmt.Errorf("this executable already holds a mock: compile with mockpit itself")
-		}
-		return os.ReadFile(exe)
-	}
-	if strings.Contains(Version, "dev") {
-		return nil, fmt.Errorf("a development build can't download release binaries: pass --base <mockpit binary for %s/%s>", goos, goarch)
 	}
 	name := fmt.Sprintf("mockpit-%s-%s", goos, goarch)
 	if goos == "windows" {
 		name += ".exe"
 	}
-	url := fmt.Sprintf("https://github.com/MayR-Labs/mockpit-go/releases/download/%s/%s", Version, name)
-	info("Downloading %s", url)
+	own := goos == runtime.GOOS && goarch == runtime.GOARCH
+	if compileBaseDir != "" {
+		b, err := os.ReadFile(filepath.Join(compileBaseDir, name))
+		if os.IsNotExist(err) && own {
+			return ownBinary()
+		}
+		return b, err
+	}
+	if own {
+		return ownBinary()
+	}
+	if strings.Contains(Version, "dev") {
+		return nil, fmt.Errorf("a development build can't download release binaries: pass --base <mockpit binary for %s/%s>, or --base-dir", goos, goarch)
+	}
+	url := fmt.Sprintf("https://github.com/MayR-Labs/mockpit-go/releases/download/%s/", Version)
+	info("Downloading %s", url+name)
+	b, err := download(url + name)
+	if err != nil {
+		return nil, fmt.Errorf("%w (pass --base or --base-dir to use local binaries)", err)
+	}
+	sums, err := download(url + "checksums.txt")
+	if err != nil {
+		return nil, fmt.Errorf("can't check %s against the release: %w", name, err)
+	}
+	sum := sha256.Sum256(b)
+	if !checksumListed(string(sums), name, hex.EncodeToString(sum[:])) {
+		return nil, fmt.Errorf("%s doesn't match the release's checksums.txt: not using it", name)
+	}
+	return b, nil
+}
+
+func ownBinary() ([]byte, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	if len(EmbeddedPaths) > 0 {
+		return nil, fmt.Errorf("this executable already holds a mock: compile with mockpit itself")
+	}
+	return os.ReadFile(exe)
+}
+
+// checksumListed says whether a sha256sum-style list gives file this hash
+func checksumListed(list, file, hash string) bool {
+	for _, line := range strings.Split(list, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 2 && strings.TrimPrefix(f[1], "*") == file {
+			return strings.EqualFold(f[0], hash)
+		}
+	}
+	return false
+}
+
+func download(url string) ([]byte, error) {
 	client := &http.Client{Timeout: 5 * time.Minute}
 	res, err := client.Get(url)
 	if err != nil {
@@ -264,7 +432,7 @@ func baseBinary(goos, goarch string) ([]byte, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("download %s: %s (pass --base to use a local binary)", url, res.Status)
+		return nil, fmt.Errorf("download %s: %s", url, res.Status)
 	}
 	return io.ReadAll(io.LimitReader(res.Body, 256<<20))
 }
@@ -272,9 +440,11 @@ func baseBinary(goos, goarch string) ([]byte, error) {
 func size(n int) string { return fmt.Sprintf("%.1f MB", float64(n)/(1<<20)) }
 
 func init() {
-	compileCmd.Flags().StringVarP(&compileOut, "output", "o", "", "executable to write (default: named after the config file or folder)")
+	compileCmd.Flags().StringVarP(&compileOut, "output", "o", "", "executable to write, or with --all the zip (default: named after the config file or folder)")
 	compileCmd.Flags().StringVar(&compileTarget, "target", "", "os/arch to build for (default: this machine)")
 	compileCmd.Flags().StringVar(&compileBase, "base", "", "mockpit binary to build from (default: this one, or a download for --target)")
+	compileCmd.Flags().BoolVar(&compileAll, "all", false, "build for every platform into one zip, with SHA256SUMS")
+	compileCmd.Flags().StringVar(&compileBaseDir, "base-dir", "", "folder of mockpit-<os>-<arch> binaries to use instead of downloads")
 	compileCmd.Flags().BoolVar(&compileWritable, "writable", false, "let the console change the bundled config (default: read-only)")
 	compileCmd.Flags().IntVar(&compilePrune, "auto-prune", 0, "bake --auto-prune <days>")
 	compileCmd.Flags().IntVarP(&compilePort, "port", "p", 0, "bake --port")

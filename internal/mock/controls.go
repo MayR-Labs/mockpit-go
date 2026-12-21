@@ -305,6 +305,7 @@ func checkAuth(a *config.Auth, r *http.Request, req *Request) *apiError {
 			return unauthorized(challenge, "invalid_credentials", "The username or password is incorrect")
 		}
 		req.Auth = map[string]any{"username": user}
+		req.password = pass
 	case "jwt":
 		tok, ae := bearer()
 		if ae != nil {

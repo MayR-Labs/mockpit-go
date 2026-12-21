@@ -205,3 +205,74 @@ func TestDataUploadTooLarge(t *testing.T) {
 		t.Fatalf("got %d, want 413", code)
 	}
 }
+
+func TestCatalogAndPreview(t *testing.T) {
+	ts, _ := setup(t)
+	auth := map[string]string{TokenHeader: tok}
+	if code, _ := req(t, "GET", ts.URL+"/__console/api/catalog", "", nil); code != 401 {
+		t.Fatalf("catalog without a token: %d", code)
+	}
+	code, body := req(t, "GET", ts.URL+"/__console/api/catalog", "", auth)
+	var cat struct {
+		Rules []struct{ Name, Group string }
+		Fake  []struct {
+			Name    string
+			Example any
+		}
+	}
+	if err := json.Unmarshal([]byte(body), &cat); code != 200 || err != nil || len(cat.Rules) < 100 || len(cat.Fake) < 80 {
+		t.Fatalf("catalog: %d %d rules %d kinds %v", code, len(cat.Rules), len(cat.Fake), err)
+	}
+	code, body = req(t, "POST", ts.URL+"/__console/api/preview", `{"template":"{{ .params.id }}-{{ upper .body.name }}"}`, auth)
+	if code != 200 || body != `{"output":"42-ADA LOVELACE"}`+"\n" {
+		t.Fatalf("preview: %d %q", code, body)
+	}
+	if code, body = req(t, "POST", ts.URL+"/__console/api/preview", `{"template":"{{ nope }}"}`, auth); code != 422 || !strings.Contains(body, "nope") {
+		t.Fatalf("bad template: %d %s", code, body)
+	}
+}
+
+func TestTryRunsTheMockButSkipsHistory(t *testing.T) {
+	ts, _ := setup(t)
+	auth := map[string]string{TokenHeader: tok}
+	code, body := req(t, "POST", ts.URL+"/__console/api/try", `{"method":"GET","path":"/api/hello?x=1"}`, auth)
+	var out struct {
+		Status      int
+		Body, Route string
+		Kind        string
+		Headers     map[string][]string
+		Ms          float64
+	}
+	if err := json.Unmarshal([]byte(body), &out); code != 200 || err != nil || out.Status != 200 || out.Body != "hi" || out.Route != "hello" || out.Kind != "route" {
+		t.Fatalf("try: %d %s", code, body)
+	}
+	// resource changes are real
+	code, body = req(t, "POST", ts.URL+"/__console/api/try", `{"method":"POST","path":"/api/n","headers":{"Content-Type":"application/json"},"body":"{\"name\":\"x\"}"}`, auth)
+	if code != 200 || !strings.Contains(body, `"status":201`) {
+		t.Fatalf("try create: %d %s", code, body)
+	}
+	if code, body = req(t, "GET", ts.URL+"/api/n", "", nil); code != 200 || !strings.Contains(body, `"name":"x"`) {
+		t.Fatalf("the created item is missing: %d %s", code, body)
+	}
+	for _, p := range []string{"/__console/api/info", "/__docs/openapi.json"} {
+		if code, _ := req(t, "POST", ts.URL+"/__console/api/try", `{"path":"`+p+`"}`, auth); code != 400 {
+			t.Errorf("try %s: %d, want 400", p, code)
+		}
+	}
+	// only the real GET /api/n reaches the history
+	var hist []struct{ Path, Method string }
+	for i := 0; i < 50; i++ {
+		_, body = req(t, "GET", ts.URL+"/__console/api/history", "", auth)
+		_ = json.Unmarshal([]byte(body), &hist)
+		if len(hist) > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+	_, body = req(t, "GET", ts.URL+"/__console/api/history", "", auth)
+	_ = json.Unmarshal([]byte(body), &hist)
+	if len(hist) != 1 || hist[0].Path != "/api/n" || hist[0].Method != "GET" {
+		t.Fatalf("history should hold only the real request: %s", body)
+	}
+}

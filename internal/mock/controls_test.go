@@ -6,13 +6,18 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/MayR-Labs/mockpit-go/internal/config"
 )
 
 func jwtToken(t *testing.T, claims map[string]any, secret string) string {
@@ -230,5 +235,85 @@ func TestProxy(t *testing.T) {
 	expect(t, r, 202, `real POST /real/thing {"a":1}`)
 	if r.Header().Get("X-Seen-Key") != "k" || r.Header().Get("Access-Control-Allow-Origin") != "*" {
 		t.Fatalf("proxy headers %v", r.Header())
+	}
+}
+
+func TestValidationRulesUseResourcesFilesAndAuth(t *testing.T) {
+	e := engine(t, `
+routes:
+  - method: POST
+    path: /orders
+    validate:
+      rules:
+        book_id: required|exists:books,id
+        title: unique:books,title
+  - method: POST
+    path: /avatar
+    validate:
+      rules:
+        photo: required|image|max:1
+        docs.*: file|extensions:txt
+  - method: POST
+    path: /password
+    auth: { type: basic, users: { ada: s3cret } }
+    validate:
+      rules:
+        current: required|current_password
+resources:
+  - name: books
+    path: /books
+    seed: [{ id: 1, title: Dune }]
+`)
+	if r := call(t, e, "POST", "/orders", `{"book_id": 1, "title": "Emma"}`); r.Code != 200 {
+		t.Fatalf("valid order: %d %s", r.Code, r.body)
+	}
+	r := call(t, e, "POST", "/orders", `{"book_id": 9, "title": "Dune"}`)
+	if r.Code != 422 || !strings.Contains(r.body, "The selected book id is invalid.") || !strings.Contains(r.body, "The title has already been taken.") {
+		t.Fatalf("invalid order: %d %s", r.Code, r.body)
+	}
+	// items created through the resource count straight away
+	call(t, e, "POST", "/books", `{"title": "Ubik"}`)
+	if r := call(t, e, "POST", "/orders", `{"book_id": 2}`); r.Code != 200 {
+		t.Fatalf("new book: %d %s", r.Code, r.body)
+	}
+
+	gif := "GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
+	form := func(parts ...string) (string, string) {
+		var b strings.Builder
+		for i := 0; i+2 < len(parts); i += 3 {
+			fmt.Fprintf(&b, "--x\r\nContent-Disposition: form-data; name=%q; filename=%q\r\nContent-Type: application/octet-stream\r\n\r\n%s\r\n", parts[i], parts[i+1], parts[i+2])
+		}
+		b.WriteString("--x--\r\n")
+		return b.String(), "Content-Type: multipart/form-data; boundary=x"
+	}
+	body, ct := form("photo", "me.gif", gif, "docs[]", "a.txt", "hi")
+	if r := call(t, e, "POST", "/avatar", body, ct); r.Code != 200 {
+		t.Fatalf("valid upload: %d %s", r.Code, r.body)
+	}
+	body, ct = form("photo", "me.gif", "not an image", "docs[]", "a.exe", "MZ")
+	r = call(t, e, "POST", "/avatar", body, ct)
+	if r.Code != 422 || !strings.Contains(r.body, `"field":"photo"`) || !strings.Contains(r.body, `"field":"docs.0"`) {
+		t.Fatalf("invalid upload: %d %s", r.Code, r.body)
+	}
+
+	basic := "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("ada:s3cret"))
+	if r := call(t, e, "POST", "/password", `{"current": "s3cret"}`, basic); r.Code != 200 {
+		t.Fatalf("right password: %d %s", r.Code, r.body)
+	}
+	if r := call(t, e, "POST", "/password", `{"current": "nope"}`, basic); r.Code != 422 || !strings.Contains(r.body, "The password is incorrect.") {
+		t.Fatalf("wrong password: %d %s", r.Code, r.body)
+	}
+}
+
+func TestValidationRulesNeedAKnownResource(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "mockpit.yaml")
+	_ = os.WriteFile(p, []byte("routes:\n  - { method: POST, path: /x, validate: { rules: { id: exists:nope } } }\n"), 0o644)
+	set, err := config.Load([]string{p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(set); err == nil || !strings.Contains(err.Error(), `no resource named "nope"`) {
+		t.Fatalf("want an unknown resource error, got %v", err)
 	}
 }

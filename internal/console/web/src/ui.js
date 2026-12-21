@@ -1,6 +1,7 @@
 // Form building blocks: fields, inputs with suggestions, chips, key/value
 // rows, switches, sliders and the cards that hold controls.
-import { useState, useEffect, useRef, useId } from 'preact/hooks'
+import { useState, useEffect, useLayoutEffect, useRef, useId } from 'preact/hooks'
+import { createPortal } from 'preact/compat'
 import { html, cx, same, Icon } from './lib.js'
 
 export function Field({ label, hint, help, children, wide, class: cls }) {
@@ -195,4 +196,67 @@ export function PageHeader({ title, count, description, actions, back }) {
     </div>
     ${description && html`<p class="page-desc">${description}</p>`}
   </header>`
+}
+
+// ---------- overlays ----------
+
+// Modal is a dialog over the page: Escape or the backdrop closes it, and it
+// is rendered at the end of <body> so no card can clip it
+export function Modal({ title, subtitle, onClose, children, footer, class: cls, wide }) {
+  const box = useRef(null)
+  // A layout effect so focus moves before the next key press: typing right
+  // after the click that opened the modal lands in it, not behind it
+  useLayoutEffect(() => {
+    const prev = document.activeElement
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
+    addEventListener('keydown', key, true)
+    document.body.classList.add('modal-open')
+    ;(box.current?.querySelector('[autofocus], input, button.primary') || box.current)?.focus()
+    return () => { removeEventListener('keydown', key, true); document.body.classList.remove('modal-open'); prev?.focus?.() }
+  }, [])
+  return createPortal(html`<div class="modal-layer" onMouseDown=${(e) => e.target === e.currentTarget && onClose()}>
+    <div class=${cx('modal', wide && 'wide', cls)} role="dialog" aria-modal="true" aria-label=${title} ref=${box} tabindex="-1">
+      <header class="modal-head">
+        <div><h2>${title}</h2>${subtitle && html`<p>${subtitle}</p>`}</div>
+        <button type="button" class="icon-btn" aria-label="Close" onClick=${onClose}><${Icon} name="x" size=${18} /></button>
+      </header>
+      <div class="modal-body">${children}</div>
+      ${footer && html`<footer class="modal-foot">${footer}</footer>`}
+    </div>
+  </div>`, document.body)
+}
+
+// Popover floats a panel under (or above) an anchor element, at the end of
+// <body>; it closes on Escape, an outside click, or when the page scrolls
+// the anchor away
+export function Popover({ anchor, onClose, children, width, class: cls }) {
+  const box = useRef(null)
+  const [pos, setPos] = useState(null)
+  // layout effects, so the panel is placed and focused before the next paint
+  // and key press
+  useLayoutEffect(() => {
+    const place = () => {
+      const a = anchor.current?.getBoundingClientRect()
+      if (!a) return
+      const w = Math.min(width || a.width, innerWidth - 16)
+      const left = Math.max(8, Math.min(a.left, innerWidth - w - 8))
+      const below = innerHeight - a.bottom - 12
+      const above = a.top - 12
+      const up = below < 320 && above > below
+      setPos({ left, width: w, maxHeight: Math.max(200, Math.min(440, up ? above : below)), ...(up ? { bottom: innerHeight - a.top + 6 } : { top: a.bottom + 6 }) })
+    }
+    place()
+    const outside = (e) => { if (!box.current?.contains(e.target) && !anchor.current?.contains(e.target)) onClose() }
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); anchor.current?.focus?.() } }
+    addEventListener('resize', place)
+    addEventListener('scroll', place, true)
+    addEventListener('mousedown', outside, true)
+    addEventListener('keydown', key, true)
+    return () => { removeEventListener('resize', place); removeEventListener('scroll', place, true); removeEventListener('mousedown', outside, true); removeEventListener('keydown', key, true) }
+  }, [])
+  const placed = !!pos
+  useLayoutEffect(() => { if (placed) box.current?.querySelector('[autofocus], input')?.focus() }, [placed])
+  if (!pos) return null
+  const style = Object.entries(pos).map(([k, v]) => `${k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())}:${v}px`).join(';')
+  return createPortal(html`<div class=${cx('popover', cls)} style=${style} ref=${box}>${children}</div>`, document.body)
 }

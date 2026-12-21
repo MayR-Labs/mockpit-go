@@ -187,7 +187,8 @@ func (g *gen) routeOp(r *config.Route, method string) map[string]any {
 			op["parameters"] = queryParams(q)
 		}
 		if len(v.Rules) > 0 {
-			if set, err := rules.Compile(v.Rules, nil); err == nil {
+			if set, err := rules.Compile(v.Rules, v.Messages); err == nil {
+				op["x-mockpit-rules"] = rulesList(set, method)
 				rs := rulesSchema(set)
 				if method == "get" || method == "delete" || method == "head" {
 					qs, _ := op["parameters"].([]any)
@@ -310,7 +311,40 @@ func queryParams(s map[string]any) []any {
 	return out
 }
 
-// rulesSchema turns Laravel-style rules into a JSON Schema
+// rulesList describes each field's rules for the docs, in the order they
+// were written, each with a sentence saying what it checks
+func rulesList(set *rules.Set, method string) []any {
+	where := "query or body"
+	if method == "get" || method == "delete" || method == "head" {
+		where = "query"
+	}
+	var describe func(us []rules.Use) []any
+	describe = func(us []rules.Use) []any {
+		out := make([]any, 0, len(us))
+		for _, u := range us {
+			m := map[string]any{"rule": u.Name, "text": u.String()}
+			if len(u.Args) > 0 {
+				m["args"] = u.Args
+			}
+			if info, ok := rules.Lookup(u.Name); ok {
+				m["summary"] = info.Summary
+			}
+			for _, a := range u.Alts {
+				alts, _ := m["alternatives"].([]any)
+				m["alternatives"] = append(alts, describe(a))
+			}
+			out = append(out, m)
+		}
+		return out
+	}
+	var out []any
+	for _, f := range set.Fields() {
+		out = append(out, map[string]any{"field": f.Path, "in": where, "rules": describe(f.List)})
+	}
+	return out
+}
+
+// rulesSchema turns validation rules into a JSON Schema
 func rulesSchema(set *rules.Set) map[string]any {
 	root := map[string]any{"type": "object", "properties": map[string]any{}}
 	for _, f := range set.Fields() {
@@ -378,6 +412,11 @@ func applyRules(s map[string]any, rs map[string][]string) {
 	if _, ok := rs["nullable"]; ok {
 		s["nullable"] = true
 	}
+	for _, name := range []string{"file", "image", "mimes", "mimetypes", "extensions", "dimensions"} {
+		if _, ok := rs[name]; ok {
+			s["type"], s["format"] = "string", "binary"
+		}
+	}
 	lo, hi := "minimum", "maximum"
 	switch s["type"] {
 	case "string", nil:
@@ -386,19 +425,22 @@ func applyRules(s map[string]any, rs map[string][]string) {
 		lo, hi = "minItems", "maxItems"
 	}
 	num := func(a string) any { f, _ := strconv.ParseFloat(a, 64); return f }
-	if a := rs["min"]; len(a) > 0 {
+	if s["format"] == "binary" {
+		lo, hi = "", "" // file sizes are kilobytes, which JSON Schema can't say
+	}
+	if a := rs["min"]; len(a) > 0 && lo != "" {
 		s[lo] = num(a[0])
 	}
-	if a := rs["max"]; len(a) > 0 {
+	if a := rs["max"]; len(a) > 0 && hi != "" {
 		s[hi] = num(a[0])
 	}
-	if a := rs["between"]; len(a) > 1 {
+	if a := rs["between"]; len(a) > 1 && lo != "" {
 		s[lo], s[hi] = num(a[0]), num(a[1])
 	}
-	if a := rs["size"]; len(a) > 0 {
+	if a := rs["size"]; len(a) > 0 && lo != "" {
 		s[lo], s[hi] = num(a[0]), num(a[0])
 	}
-	if a := rs["in"]; len(a) > 0 {
+	if a := append(rs["in"], rs["enum"]...); len(a) > 0 {
 		enum := make([]any, len(a))
 		for i, x := range a {
 			enum[i] = x

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,13 +22,14 @@ type validator struct {
 	bodyTypes            map[string]string
 	rules                *rules.Set
 	status               int
+	engine               *Engine
 }
 
 func (e *Engine) compileValidate(v *config.Validate) (*validator, error) {
 	if v == nil {
 		return nil, nil
 	}
-	out := &validator{status: v.Status}
+	out := &validator{status: v.Status, engine: e}
 	if out.status == 0 {
 		out.status = http.StatusUnprocessableEntity
 	}
@@ -62,6 +65,11 @@ func (e *Engine) compileValidate(v *config.Validate) (*validator, error) {
 	if len(v.Rules) > 0 {
 		if out.rules, err = rules.Compile(v.Rules, v.Messages); err != nil {
 			return nil, err
+		}
+		for _, name := range out.rules.Resources() {
+			if !e.hasResource(name) {
+				return nil, fmt.Errorf("rules: no resource named %q (exists and unique look in a resource of the config)", name)
+			}
 		}
 	}
 	out.queryTypes = propertyTypes(qraw)
@@ -196,7 +204,26 @@ func (v *validator) checkRules(req *Request, details *[]ErrorDetail) *apiError {
 			data = b // a top-level list: rules use paths like *.name
 		}
 	}
-	for _, e := range v.rules.Validate(data) {
+	// uploaded files: one per field, or a list when a field has several
+	byField := map[string][]any{}
+	var order []string
+	for i := range req.Files {
+		f := &req.Files[i]
+		name := strings.TrimSuffix(f.Field, "[]")
+		if _, seen := byField[name]; !seen {
+			order = append(order, name)
+		}
+		byField[name] = append(byField[name], &rules.File{Name: f.Filename, ContentType: f.ContentType, Size: f.Size, Content: f.Content})
+		delete(input, f.Field)
+	}
+	for _, name := range order {
+		if fs := byField[name]; len(fs) == 1 && !hasListField(req, name) {
+			input[name] = fs[0]
+		} else {
+			input[name] = fs
+		}
+	}
+	for _, e := range v.rules.ValidateEnv(data, ruleEnv{v.engine, req}) {
 		where := "body"
 		if top, _, _ := strings.Cut(e.Field, "."); req.Query.Has(top) {
 			if m, ok := req.Body().(map[string]any); !ok || m[top] == nil {
@@ -206,4 +233,60 @@ func (v *validator) checkRules(req *Request, details *[]ErrorDetail) *apiError {
 		*details = append(*details, ErrorDetail{Location: where, Field: e.Field, Message: e.Message})
 	}
 	return nil
+}
+
+// hasListField reports a file field sent as name[], which is always a list
+func hasListField(req *Request, name string) bool {
+	for _, f := range req.Files {
+		if f.Field == name+"[]" {
+			return true
+		}
+	}
+	return false
+}
+
+// ruleEnv gives rules the engine's resources and the signed-in password
+type ruleEnv struct {
+	e   *Engine
+	req *Request
+}
+
+func (r ruleEnv) Records(name string) ([]map[string]any, string, bool) {
+	res := r.e.resource(name)
+	if res == nil {
+		return nil, "", false
+	}
+	res.mu.Lock()
+	defer res.mu.Unlock()
+	return slices.Clone(res.items), res.idField, true
+}
+
+func (r ruleEnv) Password() (string, bool) { return r.req.password, r.req.password != "" }
+
+// resource finds a resource by name, or by the last part of its path
+func (e *Engine) resource(name string) *resource {
+	for _, res := range e.resources {
+		if res.cfg.Name == name {
+			return res
+		}
+	}
+	for _, res := range e.resources {
+		if path.Base(res.cfg.Path) == name {
+			return res
+		}
+	}
+	return nil
+}
+
+// hasResource checks the config, since routes compile before resources
+func (e *Engine) hasResource(name string) bool {
+	for _, ref := range e.set.Resources {
+		if ref.Resource.Disabled {
+			continue
+		}
+		if ref.Resource.Name == name || path.Base(ref.Resource.Path) == name {
+			return true
+		}
+	}
+	return false
 }

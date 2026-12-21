@@ -50,6 +50,7 @@ type Request struct {
 	Files       []UploadedFile
 	RemoteIP    string
 	Auth        map[string]any // set by auth: claims, username, token or key
+	password    string         // basic auth password, for current_password
 	cached      map[string]any
 }
 

@@ -18,6 +18,7 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
 .code{font:700 12px ui-monospace,monospace}#gate{max-width:360px;margin:15vh auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px}
 button{margin-top:12px;width:100%;padding:9px;border:0;border-radius:8px;background:var(--acc);color:#fff;font:600 14px system-ui;cursor:pointer}
 .err{color:#e74c3c;font-size:13px;margin-top:8px}
+.rules td:first-child{white-space:nowrap}.rule{display:block;margin:2px 0}.rule code{font:12.5px ui-monospace,monospace;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin-right:6px}.rule .mut{font-size:12.5px}.alts{margin:4px 0 4px 14px;padding-left:10px;border-left:2px solid var(--line)}
 </style></head><body><div id="app"></div><script>
 const base = location.pathname.replace(/\/$/, '')
 const app = document.getElementById('app')
@@ -57,6 +58,18 @@ function gate(body) {
   }
 }
 
+function ruleItems(rs) {
+  return rs.map((r) => r.alternatives
+    ? `<span class="rule"><code>${esc(r.rule)}</code><span class="mut">${esc(r.summary)}</span></span>${r.alternatives.map((a, i) => `<div class="alts"><span class="mut">${i ? 'or' : 'either'}</span>${ruleItems(a)}</div>`).join('')}`
+    : `<span class="rule"><code>${esc(r.text)}</code><span class="mut">${esc(r.summary)}</span></span>`).join('')
+}
+
+function rulesBlock(list) {
+  if (!list?.length) return ''
+  return `<h4>Field rules</h4><table class="rules"><tr><th>Field</th><th>In</th><th>Rules</th></tr>${list.map((f) =>
+    `<tr><td class="p">${esc(f.field)}</td><td>${esc(f.in)}</td><td>${ruleItems(f.rules)}</td></tr>`).join('')}</table>`
+}
+
 function schemaBlock(title, s) { return s ? `<h4>${title}</h4><pre>${pretty(s)}</pre>` : '' }
 
 function render(doc) {
@@ -72,6 +85,7 @@ function render(doc) {
       const params = op.parameters || []
       html += `<details><summary><span class="m ${m}">${m.toUpperCase()}</span><span class="p">${esc(path)}</span>${op.security ? '<span class="lock" title="Needs auth">🔒</span>' : ''}<span class="s">${esc(op.summary)}</span></summary><div class="body">`
       if (params.length) html += `<h4>Parameters</h4><table><tr><th>Name</th><th>In</th><th>Required</th><th>Schema</th></tr>${params.map((p) => `<tr><td class="p">${esc(p.name)}</td><td>${esc(p.in)}</td><td>${p.required ? 'yes' : ''}</td><td class="p">${esc(JSON.stringify(p.schema || {}))}</td></tr>`).join('')}</table>`
+      html += rulesBlock(op['x-mockpit-rules'])
       const rb = op.requestBody?.content?.['application/json']?.schema
       html += schemaBlock('Request body', rb)
       html += `<h4>Responses</h4>`

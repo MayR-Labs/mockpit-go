@@ -5,7 +5,8 @@ import { useState } from 'preact/hooks'
 import { html, cx, Icon, bytes, isEmpty } from './lib.js'
 import { Field, Input, NumberInput, Select, Segmented, Toggle, Combo, Chips, KeyValue, Rate, useRows } from './ui.js'
 import { Code, JsonValue } from './editor.js'
-import { MATCH_SOURCES, OPERATORS, REQUEST_HEADERS, RESPONSE_HEADERS, CONTENT_TYPES, DURATIONS, STATUS, RULE_PRESETS } from './hints.js'
+import { MATCH_SOURCES, OPERATORS, REQUEST_HEADERS, RESPONSE_HEADERS, CONTENT_TYPES, DURATIONS, STATUS } from './hints.js'
+import { FieldRules } from './rules.js'
 
 export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', '*']
 const kindOf = (op) => (OPERATORS.find((o) => o[0] === op) || [])[2] || 'text'
@@ -315,40 +316,16 @@ export function describeValidate(v) {
   return parts.length ? `Checks ${parts.join(', ')}; failures get ${v.status || 422}` : 'Nothing checked yet'
 }
 
-// rulesAsText shows list and object rule forms as one pipe string
-function rulesAsText(rules) {
-  if (!rules) return undefined
-  const out = {}
-  for (const [k, r] of Object.entries(rules)) {
-    if (typeof r === 'string') out[k] = r
-    else if (Array.isArray(r)) out[k] = r.join('|')
-    else if (r && typeof r === 'object') {
-      const parts = []
-      if (r.type) parts.push(r.type)
-      for (const [name, a] of Object.entries(r)) {
-        if (name === 'type' || name === 'rules' || a === false || a == null) continue
-        parts.push(a === true ? name : `${name}:${Array.isArray(a) ? a.join(',') : a}`)
-      }
-      if (r.rules) parts.push(Array.isArray(r.rules) ? r.rules.join('|') : r.rules)
-      out[k] = parts.join('|')
-    }
-  }
-  return out
-}
-
-export function ValidateEditor({ value, onChange, ctx, setValid }) {
+export function ValidateEditor({ value, onChange, ctx, setValid, params }) {
   const v = value || {}
   const set = (k, x) => onChange({ ...v, [k]: x === '' && k === 'status' ? undefined : x })
   return html`<div class="stack">
     <div class="schema-input">
-      <div class="schema-head"><strong>Field rules</strong><span class="muted">Laravel style, checked on the query and body together</span></div>
-      <${KeyValue} value=${rulesAsText(v.rules)} onChange=${(x) => set('rules', x)} keyPlaceholder="field, e.g. name or items.*.qty"
-        valuePlaceholder="required|string|min:3|max:60" valueSuggestions=${() => RULE_PRESETS} addLabel="Add field rule" />
-      <details class="muted"><summary>Custom messages</summary>
-        <${KeyValue} value=${v.messages} onChange=${(x) => set('messages', x)} keyPlaceholder="name.required, or min" valuePlaceholder="We need your :attribute" monoValue=${false} addLabel="Add message" />
-      </details>
+      <div class="schema-head"><strong>Field rules</strong><span class="muted">Checked on the query and the body together</span></div>
+      <${FieldRules} rules=${v.rules} messages=${v.messages} ctx=${ctx} params=${params}
+        onChange=${({ rules, messages }) => onChange({ ...v, rules, messages })} />
     </div>
-    <${SchemaInput} label="Body" value=${v.body} onChange=${(x) => set('body', x)} ctx=${ctx} setValid=${setValid} />
+    <${SchemaInput} label="Body schema" value=${v.body} onChange=${(x) => set('body', x)} ctx=${ctx} setValid=${setValid} />
     <${SchemaInput} label="Query parameters" value=${v.query} onChange=${(x) => set('query', x)} ctx=${ctx} simpleTypes setValid=${setValid} />
     <${SchemaInput} label="Headers" value=${v.headers} onChange=${(x) => set('headers', x)} ctx=${ctx} names=${REQUEST_HEADERS} simpleTypes setValid=${setValid} />
     <div class="row"><${Field} label="Status for invalid requests"><${Combo} value=${v.status} onInput=${(x) => set('status', x ? Number(x) || x : undefined)} options=${statusOptions(400, 499)} placeholder="422" mono /><//></div>

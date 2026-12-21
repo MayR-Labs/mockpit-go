@@ -3,6 +3,7 @@ import { useState, useEffect } from 'preact/hooks'
 import { html, cx, clone, same, go, prune, isEmpty, methodOf, methodClass, pathParams, Icon, PathText } from './lib.js'
 import { Field, Input, NumberInput, Select, Segmented, Toggle, Combo, ControlCard, Card, Empty, PageHeader } from './ui.js'
 import { Code, JsonValue } from './editor.js'
+import { TryModal } from './try.js'
 import { STATUS, statusText, CONTENT_TYPES } from './hints.js'
 import {
   METHODS, ConditionsEditor, describeMatch, AuthEditor, describeAuth, RateLimitEditor, describeRate, ChaosEditor, describeChaos,
@@ -196,6 +197,7 @@ export function RouteEditor({ ctx, fileIndex, idx }) {
   const [tab, setTab] = useState(0)
   const [bad, validity] = useValidity()
   const [copied, setCopied] = useState(false)
+  const [trying, setTrying] = useState(false)
   useEffect(() => { if (copied) { const t = setTimeout(() => setCopied(false), 1500); return () => clearTimeout(t) } }, [copied])
   if (!d || !original) return html`<div class="page"><${Empty} icon="alert" title="This route no longer exists"><a href="#/routes">Back to routes</a><//></div>`
 
@@ -239,7 +241,9 @@ export function RouteEditor({ ctx, fileIndex, idx }) {
     <${PageHeader} back=${['#/routes', 'Routes']}
       title=${html`<span class=${methodClass(method)}>${method === '*' ? 'ANY' : method}</span> <span class="mono"><${PathText} p=${route.path} /></span>`}
       actions=${html`<${Segmented} size="small" value=${mode} options=${[['form', 'Form'], ['json', 'JSON']]} onChange=${setMode} />
+        ${!isNew && html`<button class="try-btn" onClick=${() => setTrying(true)} title="Send a request to this route"><${Icon} name="play" size=${16} />Try it</button>`}
         ${!isNew && html`<button class="ghost danger" onClick=${remove}><${Icon} name="trash" size=${16} />Delete</button>`}`} />
+    ${trying && html`<${TryModal} route=${original} ctx=${ctx} dirty=${dirty} onClose=${() => setTrying(false)} />`}
 
     ${mode === 'json' ? html`<${Card} title="Route as JSON" description="Exactly what goes in the file. Changes here show in the form too.">
         <${JsonValue} value=${route} onChange=${(v) => v && setRoute(v)} onValid=${validity('json')} allowEmpty=${false} minLines=${20} maxLines=${60} context=${context} /><//>`
@@ -288,7 +292,7 @@ export function RouteEditor({ ctx, fileIndex, idx }) {
           <${ConditionsEditor} value=${route.match} onChange=${(v) => setRoute({ ...route, match: v || {} })} params=${context.params}
             empty="Add conditions so this route answers only some requests; the others fall through to the next route." /><//>
         <${ControlCard} icon="validate" title="Validate requests" summary=${describeValidate(route.validate)} on=${!!route.validate} onToggle=${(on) => set('validate', on ? { rules: { name: 'required|string|min:3|max:60' } } : undefined)} offLabel="Accepts any request">
-          <${ValidateEditor} value=${route.validate} onChange=${(v) => setRoute({ ...route, validate: v })} ctx=${ctx} setValid=${validity('validate')} /><//>
+          <${ValidateEditor} value=${route.validate} onChange=${(v) => setRoute({ ...route, validate: v })} ctx=${ctx} setValid=${validity('validate')} params=${context.params} /><//>
         <${ControlCard} icon="shield" title="Authentication" summary=${describeAuth(route.auth)} on=${!!route.auth} onToggle=${(on) => set('auth', on ? { type: 'bearer' } : undefined)}
           offLabel=${ctx.server.auth ? 'Uses the server’s: ' + describeAuth(ctx.server.auth) : 'Anyone can call it'}>
           <${AuthEditor} value=${route.auth} onChange=${(v) => setRoute({ ...route, auth: v })} allowPublic /><//>

@@ -42,7 +42,7 @@ routes:
 - **🎯 Real matching.** Method and path (`:id`, `{id}`, `*`, `**`), plus conditions on query, headers, cookies, JSON body fields, form fields and raw text. Several responses per route, picked by condition, in sequence or by weighted chance.
 - **📨 Every body type.** Accepts JSON, form-urlencoded, multipart with file uploads, text, XML and raw bytes. Answers with JSON, text, HTML, XML, any content type, base64 binary, files from `.mockpit/data/` (downloads with `Content-Disposition` and `Range` support), redirects, cookies and empty responses.
 - **🧩 Templates.** Named responses, partials, request values (`{{ .params.id }}`, `{{ .body.email }}`) and fake data (`{{ uuid }}`, `{{ name }}`, `{{ date "-7d" }}`, plus about 85 kinds through `{{ fake "iban" }}`, `{{ fake "avatar" }}`…). Set `server.fakeSeed` for the same values on every run.
-- **🌪️ Realistic failure.** Delay and jitter, forced or random 5xx, timeouts and dropped connections. Bearer, API key, basic and JWT auth with proper 401/403 bodies. Laravel-style validation rules (`email: required|email`, `items.*.qty: integer|min:1`) or JSON Schema, with 422 bodies in your API's error format. Rate limits with 429 and `Retry-After`.
+- **🌪️ Realistic failure.** Delay and jitter, forced or random 5xx, timeouts and dropped connections. Bearer, API key, basic and JWT auth with proper 401/403 bodies. Field rules (`email: required|email|unique:users`, `items.*.qty: integer|min:1`, `avatar: image|max:2048`: over a hundred, listed in [docs/rules.md](docs/rules.md)) or JSON Schema, with 422 bodies in your API's error format. Rate limits with 429 and `Retry-After`.
 - **🗃️ Stateful resources.** A seeded collection gets full CRUD with filters, sorting and pagination, kept in memory and reset on restart or on demand.
 - **🔀 Proxy and record.** Send unmatched requests to the real API, or `run --record` to save its answers as routes and keep serving them when it is down. Start from an OpenAPI spec, a Postman collection or a browser HAR with `mockpit import`.
 - **📡 Webhooks.** A response can send requests after it answers, like a payment provider's callback, with templates over the request.
@@ -147,7 +147,7 @@ A request is answered by the first match, in this order:
 
 Before a route's response is written, its controls run in this order: delay and jitter, chaos, rate limit, auth, request validation. A route's control replaces the server's; `auth: { type: none }` makes one route public.
 
-The full config reference, with every field and template helper, is in [docs/config.md](docs/config.md). The JSON Schema is [schema/mockpit.schema.json](schema/mockpit.schema.json): new files carry a `$schema` key so editors complete and check them.
+The full config reference, with every field and template helper, is in [docs/config.md](docs/config.md), and every validation rule is in [docs/rules.md](docs/rules.md). The JSON Schema is [schema/mockpit.schema.json](schema/mockpit.schema.json): new files carry a `$schema` key so editors complete and check them.
 
 ---
 
@@ -158,9 +158,10 @@ The full config reference, with every field and template helper, is in [docs/con
 <p align="center"><img src="docs/assets/screenshots/routes.png" alt="The routes page: each route with its method, path, controls and response statuses" width="860"></p>
 
 - **Routes**: every route in matching order, with search. The editor has a form for everything a route can do, so you never write JSON by hand:
-  - **Responses** as tabs. Pick a status from a list with reason phrases, then the body type (JSON, text, HTML, XML, a data file, a redirect, binary, or empty). Bodies get a code editor with syntax highlighting, a Format button, completion for template functions and `.params` names, and menus that insert fake data, dates and request values. Each response can also set headers, cookies and webhooks.
+  - **Responses** as tabs. Pick a status from a list with reason phrases, then the body type (JSON, text, HTML, XML, a data file, a redirect, binary, or empty). Bodies get a code editor with syntax highlighting, a Format button, completion for template functions and `.params` names, and an *Insert template* window that browses fake data, dates, request values and logic by category, with a live example of each. Each response can also set headers, cookies and webhooks.
   - **Conditions** ("answer with this response when the `id` path param is `0`") as rows of source, name, operator and value, with suggestions for header names.
-  - **Controls** as switches: match conditions, request validation (Laravel-style field rules, a body schema built field by field, JSON Schema, or a file), auth, delay, rate limit and chaos. Each one says in a line what it does, and shows the server-wide setting it falls back to.
+  - **Try it**: a playground on every route that fills in path parameters, auth headers and a body with the validated fields, sends the request and shows the status, headers and body. These calls run the real mock but stay out of the history.
+  - **Controls** as switches: match conditions, request validation (field rules picked from a grouped list, with an input for each rule's value; a body schema built field by field; JSON Schema; or a file), auth, delay, rate limit and chaos. Each one says in a line what it does, and shows the server-wide setting it falls back to.
 - **Resources**: the collection's settings, its seed data (in the config, or a JSON file from the data folder), its endpoints, and a button to reset the data.
 - **Templates & partials**, edited with the same response form and code editor.
 - **Data files**: what is in `.mockpit/data/`. Upload files by dropping them on the page, or from any file field in the editor.
@@ -216,6 +217,7 @@ mockpit is one binary, so it runs best on a **VPS or in a container** (Docker, K
 ```bash
 mockpit run --read-only --auto-prune 14 --db "$DATABASE_URL" --tls-domain mock.example.com
 mockpit compile --target linux/amd64 -o shop-mock   # or ship one self-contained file
+mockpit compile --all                               # or one for every platform, zipped with checksums
 ```
 
 - Team accounts for the console, `--read-only` to lock the config, MySQL, PostgreSQL or MongoDB instead of SQLite, automatic HTTPS, `/__health` and Prometheus `/__metrics`, and OpenAPI docs at `/__docs` (public, team-only or behind a shared password).

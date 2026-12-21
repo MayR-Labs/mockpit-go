@@ -178,3 +178,41 @@ routes:
 		}
 	}
 }
+
+func TestSaveKeepsKeyOrder(t *testing.T) {
+	dir := t.TempDir()
+	p := write(t, dir, "mockpit.yaml", `routes:
+  - path: /login
+    method: POST
+    validate:
+      rules:
+        email: required|email
+        password: required|min:8
+        age: integer
+`)
+	doc, err := ReadDoc(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := doc.File.Routes[0]
+	r.Validate.Rules["code"] = "digits:6" // a new key
+	r.Validate.Rules["password"] = "required|min:12"
+	r.Validate.Status = 400
+	if err := Save(p, doc.File); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(p)
+	want := `  - path: /login
+    method: POST
+    validate:
+      rules:
+        email: required|email
+        password: required|min:12
+        age: integer
+        code: digits:6
+      status: 400
+`
+	if !strings.Contains(string(data), want) {
+		t.Fatalf("key order changed:\n%s", data)
+	}
+}

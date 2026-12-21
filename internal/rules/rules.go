@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,7 +24,10 @@ type rule struct {
 	name string
 	args []string
 	re   *regexp.Regexp // regex, not_regex
-	fmt  string         // date_format as a Go layout
+	fmts []string       // date_format as Go layouts
+	dims map[string]float64
+	raw  []any    // any_of alternatives as written
+	alts []*field // any_of alternatives, compiled
 }
 
 type field struct {
@@ -42,10 +46,38 @@ type Set struct {
 	messages map[string]string
 }
 
+// Env answers what the input alone can't: the records of a resource (for
+// exists and unique) and the password of the signed-in user (for
+// current_password). A nil Env makes those rules fail.
+type Env interface {
+	// Records returns the items of the named resource and its id field
+	Records(resource string) (items []map[string]any, idField string, ok bool)
+	// Password is the password the client signed in with, if any
+	Password() (string, bool)
+}
+
+// File is an uploaded file in the input. Size rules measure it in
+// kilobytes, as the file rules expect.
+type File struct {
+	Name        string
+	ContentType string // as the client declared it
+	Size        int
+	Content     []byte
+}
+
 // Field describes one field's rules for documentation (OpenAPI)
 type Field struct {
 	Path  string
 	Rules map[string][]string
+	// List holds the same rules in the order they were written
+	List []Use
+}
+
+// Use is one rule as applied to a field: any_of carries its alternatives
+type Use struct {
+	Name string   `json:"rule"`
+	Args []string `json:"args,omitempty"`
+	Alts [][]Use  `json:"alternatives,omitempty"`
 }
 
 // Compile parses each field's rules. A value is a "a|b:1,2" string, a list
@@ -63,28 +95,54 @@ func Compile(spec map[string]any, messages map[string]string) (*Set, error) {
 		if err != nil {
 			return nil, fmt.Errorf("rules.%s: %w", k, err)
 		}
-		f := &field{path: k}
-		for _, r := range rs {
-			if err := compileRule(&r); err != nil {
-				return nil, fmt.Errorf("rules.%s: %s: %w", k, r.name, err)
-			}
-			switch r.name {
-			case "nullable":
-				f.nullable = true
-			case "sometimes":
-				f.sometimes = true
-			case "bail":
-				f.bail = true
-			case "distinct":
-				f.distinct = true
-			case "numeric", "integer", "decimal":
-				f.numeric = true
-			}
-			f.rules = append(f.rules, r)
+		f, err := newField(k, rs)
+		if err != nil {
+			return nil, fmt.Errorf("rules.%s: %w", k, err)
 		}
 		s.fields = append(s.fields, f)
 	}
 	return s, nil
+}
+
+func newField(path string, rs []rule) (*field, error) {
+	f := &field{path: path}
+	for _, r := range rs {
+		if err := compileRule(&r); err != nil {
+			return nil, fmt.Errorf("%s: %w", r.name, err)
+		}
+		switch r.name {
+		case "nullable":
+			f.nullable = true
+		case "sometimes":
+			f.sometimes = true
+		case "bail":
+			f.bail = true
+		case "distinct":
+			f.distinct = true
+		case "numeric", "integer", "decimal":
+			f.numeric = true
+		}
+		f.rules = append(f.rules, r)
+	}
+	return f, nil
+}
+
+// Resources lists the resources that exists and unique rules look in
+func (s *Set) Resources() []string {
+	var out []string
+	var walk func(fs []*field)
+	walk = func(fs []*field) {
+		for _, f := range fs {
+			for _, r := range f.rules {
+				if (r.name == "exists" || r.name == "unique") && !slices.Contains(out, r.args[0]) {
+					out = append(out, r.args[0])
+				}
+				walk(r.alts)
+			}
+		}
+	}
+	walk(s.fields)
+	return out
 }
 
 // Fields lists the compiled rules (for docs)
@@ -95,9 +153,44 @@ func (s *Set) Fields() []Field {
 		for _, r := range f.rules {
 			m[r.name] = r.args
 		}
-		out = append(out, Field{Path: f.path, Rules: m})
+		out = append(out, Field{Path: f.path, Rules: m, List: uses(f)})
 	}
 	return out
+}
+
+func uses(f *field) []Use {
+	out := make([]Use, 0, len(f.rules))
+	for _, r := range f.rules {
+		u := Use{Name: r.name, Args: r.args}
+		for _, a := range r.alts {
+			u.Alts = append(u.Alts, uses(a))
+		}
+		if len(u.Alts) > 0 {
+			u.Args = nil
+		}
+		out = append(out, u)
+	}
+	return out
+}
+
+// String writes the rule as it reads in a config: name:arg1,arg2, or for
+// any_of the alternatives joined by " or "
+func (u Use) String() string {
+	if len(u.Alts) > 0 {
+		alts := make([]string, len(u.Alts))
+		for i, a := range u.Alts {
+			parts := make([]string, len(a))
+			for j, x := range a {
+				parts[j] = x.String()
+			}
+			alts[i] = strings.Join(parts, "|")
+		}
+		return u.Name + ": " + strings.Join(alts, " or ")
+	}
+	if len(u.Args) == 0 {
+		return u.Name
+	}
+	return u.Name + ":" + strings.Join(u.Args, ",")
 }
 
 func parseValue(v any) ([]rule, error) {
@@ -113,11 +206,20 @@ func parseValue(v any) ([]rule, error) {
 	case []any:
 		var out []rule
 		for _, x := range t {
-			s, ok := x.(string)
-			if !ok {
-				return nil, fmt.Errorf("a rule list holds strings, got %v", x)
+			switch y := x.(type) {
+			case string:
+				if y = strings.TrimSpace(y); y != "" {
+					out = append(out, parseRule(y))
+				}
+			case map[string]any:
+				more, err := parseValue(y)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, more...)
+			default:
+				return nil, fmt.Errorf("a rule list holds rule strings or objects, got %v", x)
 			}
-			out = append(out, parseRule(strings.TrimSpace(s)))
 		}
 		return out, nil
 	case map[string]any:
@@ -135,6 +237,14 @@ func parseValue(v any) ([]rule, error) {
 			return order(keys[i]) < order(keys[j]) || (order(keys[i]) == order(keys[j]) && keys[i] < keys[j])
 		})
 		for _, k := range keys {
+			if k == "any_of" {
+				alts, ok := t[k].([]any)
+				if !ok {
+					return nil, fmt.Errorf("any_of takes a list of alternatives, each a rule string or list")
+				}
+				out = append(out, rule{name: k, raw: alts})
+				continue
+			}
 			switch x := t[k].(type) {
 			case bool:
 				if x {
@@ -181,7 +291,7 @@ func parseRule(s string) rule {
 		return r
 	}
 	switch r.name {
-	case "regex", "not_regex", "date_format":
+	case "regex", "not_regex":
 		r.args = []string{arg}
 	default:
 		for _, a := range strings.Split(arg, ",") {
@@ -196,6 +306,23 @@ func compileRule(r *rule) error {
 	if !ok {
 		return fmt.Errorf("unknown rule (see the docs for the list)")
 	}
+	if r.name == "any_of" {
+		if len(r.raw) == 0 {
+			return fmt.Errorf("needs at least one alternative, written as a list: any_of: [\"email\", \"uuid\"]")
+		}
+		for i, a := range r.raw {
+			rs, err := parseValue(a)
+			if err != nil {
+				return fmt.Errorf("alternative %d: %w", i+1, err)
+			}
+			f, err := newField("", rs)
+			if err != nil {
+				return fmt.Errorf("alternative %d: %w", i+1, err)
+			}
+			r.alts = append(r.alts, f)
+		}
+		return nil
+	}
 	if len(r.args) < spec.minArgs {
 		return fmt.Errorf("needs %d argument(s), e.g. %s", spec.minArgs, spec.example)
 	}
@@ -207,12 +334,49 @@ func compileRule(r *rule) error {
 		}
 		r.re = re
 	case "date_format":
-		r.fmt = phpLayout(r.args[0])
-	case "size", "min", "max", "between", "digits", "digits_between", "min_digits", "max_digits", "multiple_of":
+		for _, a := range r.args {
+			r.fmts = append(r.fmts, phpLayout(a))
+		}
+	case "size", "min", "max", "between", "digits", "digits_between", "min_digits", "max_digits", "multiple_of", "decimal":
 		for _, a := range r.args {
 			if _, err := strconv.ParseFloat(a, 64); err != nil {
 				return fmt.Errorf("%q is not a number", a)
 			}
+		}
+	case "dimensions":
+		r.dims = map[string]float64{}
+		for _, a := range r.args {
+			k, v, ok := strings.Cut(a, "=")
+			if !ok || !slices.Contains(dimensionKeys, k) {
+				return fmt.Errorf("%q: write key=value with a key among %s", a, strings.Join(dimensionKeys, ", "))
+			}
+			n, err := ratio(v)
+			if err != nil {
+				return fmt.Errorf("%s: %q is not a number", k, v)
+			}
+			r.dims[k] = n
+		}
+	case "uuid":
+		if len(r.args) > 0 && !slices.Contains([]string{"1", "2", "3", "4", "5", "6", "7", "8", "max"}, r.args[0]) {
+			return fmt.Errorf("version %q: use 1 to 8 or max", r.args[0])
+		}
+	case "email":
+		for _, a := range r.args {
+			if !slices.Contains(emailStyles, a) {
+				return fmt.Errorf("%q: use %s", a, strings.Join(emailStyles, ", "))
+			}
+		}
+	case "encoding":
+		if _, err := decoderFor(r.args[0]); err != nil {
+			return err
+		}
+	case "distinct":
+		if len(r.args) > 0 && !slices.Contains([]string{"strict", "ignore_case"}, r.args[0]) {
+			return fmt.Errorf("%q: use strict or ignore_case", r.args[0])
+		}
+	case "exists", "unique":
+		if strings.TrimSpace(r.args[0]) == "" {
+			return fmt.Errorf("name the resource, e.g. %s", spec.example)
 		}
 	}
 	return nil
@@ -242,7 +406,10 @@ func phpRegex(s string) (*regexp.Regexp, error) {
 }
 
 // Validate checks the input (usually a JSON object) and returns every failure
-func (s *Set) Validate(data any) []Error {
+func (s *Set) Validate(data any) []Error { return s.ValidateEnv(data, nil) }
+
+// ValidateEnv is Validate with resources and the signed-in user available
+func (s *Set) ValidateEnv(data any, env Env) []Error {
 	var out []Error
 	for _, f := range s.fields {
 		paths := expand(data, f.path)
@@ -257,26 +424,36 @@ func (s *Set) Validate(data any) []Error {
 		}
 		for _, p := range paths {
 			v, present := lookup(data, p)
-			c := &ctx{s: s, f: f, data: data, path: p, val: v, present: present, dupes: dupes}
+			c := &ctx{s: s, f: f, env: env, data: data, path: p, val: v, present: present, dupes: dupes}
 			out = append(out, c.run()...)
 		}
 	}
 	return out
 }
 
+// distinctKey is what distinct compares: loosely (1 equals "1") unless
+// strict, and without case with ignore_case
 func distinctKey(v any, f *field) string {
-	b, _ := json.Marshal(v)
+	mode := ""
 	for _, r := range f.rules {
-		if r.name == "distinct" && len(r.args) > 0 && r.args[0] == "ignore_case" {
-			return strings.ToLower(string(b))
+		if r.name == "distinct" && len(r.args) > 0 {
+			mode = r.args[0]
 		}
 	}
-	return string(b)
+	switch mode {
+	case "strict":
+		b, _ := json.Marshal(v)
+		return string(b)
+	case "ignore_case":
+		return strings.ToLower(toString(v))
+	}
+	return toString(v)
 }
 
 type ctx struct {
 	s       *Set
 	f       *field
+	env     Env
 	data    any
 	path    string
 	val     any
@@ -286,6 +463,9 @@ type ctx struct {
 
 func (c *ctx) run() []Error {
 	if c.f.sometimes && !c.present {
+		return nil
+	}
+	if c.excluded() {
 		return nil
 	}
 	blank := !c.present || (c.val == nil && c.f.nullable)

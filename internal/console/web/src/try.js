@@ -96,7 +96,8 @@ export function TryModal({ route, ctx, dirty, onClose }) {
       if (n === sent.current) setBusy(false)
     }
   }
-  const key = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send() } }
+  // in the capture phase, so the body editor doesn't also add a line
+  const key = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); send() } }
 
   const type = res?.headers?.['Content-Type']?.[0] || ''
   const shown = res && !res.base64 ? (langOf(type) === 'json' ? pretty(res.body) : res.body) : ''
@@ -104,7 +105,7 @@ export function TryModal({ route, ctx, dirty, onClose }) {
   return html`<${Modal} title="Try it" subtitle="Calls run the real mock (auth, validation, delays, resource changes) and stay out of the history." onClose=${onClose} wide class="try-modal"
     footer=${html`<span class="faint keys"><kbd>⌘</kbd><kbd>Enter</kbd> send <kbd>Esc</kbd> close</span><span class="spacer"></span>
       <button class="primary" onClick=${send} disabled=${busy}><${Icon} name=${busy ? 'timer' : 'play'} size=${16} />${busy ? 'Sending…' : 'Send'}</button>`}>
-    <div class="try-box" onKeyDown=${key}>
+    <div class="try-box" onKeyDownCapture=${key}>
       ${dirty && html`<p class="try-note"><${Icon} name="alert" size=${15} />This route has unsaved changes. The playground calls the saved version: save to try your edits.</p>`}
       <div class="try-url">
         ${anyMethod ? html`<${Segmented} size="small" value=${method} options=${PICK} onChange=${setMethod} />`

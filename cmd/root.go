@@ -10,8 +10,9 @@ import (
 )
 
 var (
-	// Version is set at build time with -ldflags "-X .../cmd.Version=vX.Y.Z"
-	Version = "0.1.0-dev"
+	// Version is set at build time with -ldflags "-X .../cmd.Version=vX.Y.Z";
+	// see useModuleVersion for `go install` builds.
+	Version = "dev"
 
 	// Global flags
 	nonInteractive bool
@@ -41,6 +42,8 @@ whenever it changes. Request history lives in .mockpit/ (gitignored).`,
 
 // Execute runs the root command
 func Execute() {
+	useModuleVersion()
+	rootCmd.Version = Version
 	if err := loadEmbedded(); err != nil {
 		printError(err)
 		os.Exit(1)

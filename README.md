@@ -105,27 +105,52 @@ mockpit record --target https://api.example.com   # proxy it and save what it an
 
 ## 🔧 Installation
 
+### Package managers
+
+| With | Run |
+|---|---|
+| **Homebrew** (macOS, Linux) | `brew install mayr-labs/tap/mockpit` |
+| **winget** (Windows) | `winget install MayRLabs.mockpit` |
+| **Go** 1.26+ | `go install github.com/MayR-Labs/mockpit-go/cmd/mockpit@latest` |
+
+With **Scoop** (Windows):
+
+```powershell
+scoop bucket add mayr-labs https://github.com/MayR-Labs/scoop-bucket
+scoop install mockpit
+```
+
+### Install script (Linux, macOS)
+
 ```bash
 curl -sSL https://raw.githubusercontent.com/MayR-Labs/mockpit-go/main/install.sh | bash
 ```
 
-The script detects your OS and CPU, downloads the latest release, verifies its SHA-256 checksum and installs it to `/usr/local/bin`. Set `INSTALL_DIR` to install somewhere else. Binaries are also on the [Releases](https://github.com/MayR-Labs/mockpit-go/releases) page, with build provenance you can check:
+The script detects your OS and CPU, downloads the latest release, verifies its SHA-256 checksum and installs it to `/usr/local/bin`. Set `INSTALL_DIR` to install somewhere else:
+
+```bash
+curl -sSL https://raw.githubusercontent.com/MayR-Labs/mockpit-go/main/install.sh | INSTALL_DIR="$HOME/.local/bin" bash
+```
+
+### Download a binary
+
+Every [release](https://github.com/MayR-Labs/mockpit-go/releases) has binaries for Linux, macOS and Windows, on x64 and ARM64. Check a download's build provenance with the GitHub CLI:
 
 ```bash
 gh attestation verify mockpit-darwin-arm64 --repo MayR-Labs/mockpit-go
 ```
 
-Or with Go 1.26+ (no Node needed, the console is embedded):
-
-```bash
-go install github.com/MayR-Labs/mockpit-go@latest   # installs as mockpit-go; rename it if you like
-```
-
-Or build from source:
+### Build from source
 
 ```bash
 git clone https://github.com/MayR-Labs/mockpit-go && cd mockpit-go
-go build -o mockpit . && sudo mv mockpit /usr/local/bin/
+go build -o mockpit ./cmd/mockpit && sudo mv mockpit /usr/local/bin/
+```
+
+### Verify the installation
+
+```bash
+mockpit --version
 ```
 
 ---

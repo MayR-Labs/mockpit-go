@@ -3,6 +3,11 @@
 # mockpit Installation Script
 # This script installs the latest version of the mockpit CLI
 # Usage: curl -sSL https://raw.githubusercontent.com/MayR-Labs/mockpit-go/main/install.sh | bash
+#
+# Shared by every MayR Labs Go tool. Other ways to install:
+#   macOS, Linux: brew install mayr-labs/tap/mockpit
+#   Windows:      scoop install mayr-labs/mockpit  or  winget install MayRLabs.mockpit
+#   With Go:      go install github.com/MayR-Labs/mockpit-go/cmd/mockpit@latest
 
 set -e
 
@@ -175,9 +180,9 @@ verify_installation() {
         echo "Version: ${VERSION_OUTPUT}"
         echo ""
         echo "Usage:"
-        echo "  mockpit init          # Write a starter mockpit.yaml"
-        echo "  mockpit run           # Serve the mock API and console"
-        echo "  mockpit --help        # Show help"
+        echo "  mockpit init    # Write a starter mockpit.yaml"
+        echo "  mockpit run     # Serve the mock API and console"
+        echo "  mockpit --help  # Show help"
         echo ""
         echo -e "For more information, visit: ${BLUE}https://github.com/${REPO}${NC}"
     else

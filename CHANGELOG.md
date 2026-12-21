@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Install with Homebrew, Scoop or winget. See the README for the commands.
+- `go install github.com/MayR-Labs/mockpit-go/cmd/mockpit@latest`, which installs the binary as `mockpit`.
+- Windows ARM64 binaries, and an archive for every platform with the licence, README and changelog.
+
+### Changed
+- Binaries built with `go install` report the version they were built from in `mockpit --version`.
+
 ## [0.5.0] - 2026-12-21
 
 ### Added

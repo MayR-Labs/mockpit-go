@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-21
 
 ### Added
 - Install with Homebrew, Scoop or winget. See the README for the commands.
@@ -13,6 +13,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 - Binaries built with `go install` report the version they were built from in `mockpit --version`.
+
+### Fixed
+- Try it: sending with Cmd/Ctrl+Enter no longer adds a line to the request body.
 
 ## [0.5.0] - 2026-12-21
 

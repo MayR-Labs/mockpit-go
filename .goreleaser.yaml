@@ -114,7 +114,7 @@ homebrew_casks:
     repository:
       owner: MayR-Labs
       name: homebrew-tap
-      token: '{{ index .Env "PACKAGE_REPOS_TOKEN" }}'
+      token: '{{ .Env.PACKAGE_REPOS_TOKEN }}'
     directory: Casks
     homepage: https://opensource.mlabs.ng/packages/mockpit
     description: "A local mock API server your whole team runs from one JSON or YAML file."
@@ -136,7 +136,7 @@ scoops:
     repository:
       owner: MayR-Labs
       name: scoop-bucket
-      token: '{{ index .Env "PACKAGE_REPOS_TOKEN" }}'
+      token: '{{ .Env.PACKAGE_REPOS_TOKEN }}'
     directory: bucket
     homepage: https://opensource.mlabs.ng/packages/mockpit
     description: "A local mock API server your whole team runs from one JSON or YAML file."
@@ -161,7 +161,7 @@ winget:
       owner: MayR-Labs
       name: winget-pkgs
       branch: "mockpit-{{ .Version }}"
-      token: '{{ index .Env "WINGET_TOKEN" }}'
+      token: '{{ .Env.WINGET_TOKEN }}'
       pull_request:
         enabled: true
         base:
